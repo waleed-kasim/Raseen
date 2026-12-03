@@ -274,41 +274,39 @@ npm run android:full-build
 
 ---
 
-## الشكر والاعتماد البرمجي (Credits & Attribution)
+## ما الجديد في الإصدار 0.0.4
 
-يعتمد رصين في ميزة **التسميع الصوتي الأوفلاين واكتشاف الأخطاء** على الدمج المباشر لمحرك التلاوة مفتوح المصدر:
+- **التسميع الصوتي بالذكاء الاصطناعي بدون إنترنت:**
+  - متابعة التلاوة كلمةً بكلمة واكتشاف أخطاء التبديل والنسيان وتجاوز الآيات مباشرة على الجهاز، مع اقتراح تقييم المراجعة تلقائياً.
+  - لا يتم تحميل ملفات الصوت والذكاء الاصطناعي إلا عند ضغط زر «تسميع» حتى تبقى الصفحات سريعة لمن يراجع يدوياً.
+  - دعم البدء من الصفحة الثانية في وضع الصفحتين، والبدء من الكلمة التالية مباشرة إذا كان أول الصفحة مكشوفاً، مع زر لرفض أحدث خطأ مسجّل.
+- **مصحف مطابق لسطور مصحف المدينة (15 سطراً):**
+  - عرض متناسق لصفحات المصحف على الكمبيوتر والهاتف بثلاثة خطوط قرآنية (`Amiri Quran` و`Scheherazade New` و`Hafs`)، مع تصميم دائري لصفحتي الفاتحة وأول البقرة، وإضافة الوضع النهاري بلون ورق المصحف.
+- **الإحصائيات الأسبوعية:**
+  - متابعة عدد الصفحات المراجَعة يومياً والأخطاء المتكررة وخريطة الإتقان.
+- **نسخة الويب:**
+  - إتاحة التطبيق مباشرة عبر المتصفح على [quranraseen.online](https://quranraseen.online).
 
-- **المشروع**: **Tilawa** (`@tilawa/core` v`2.0.1`)
-- **المؤلف / صاحب المشروع**: **`yazinsai`** — [github.com/yazinsai/tilawa](https://github.com/yazinsai/tilawa)
-- **الترخيص**: رخصة **MIT** لمكتبة `@tilawa/core`، ورخصة **CC BY 4.0** لنماذج الذكاء الاصطناعي الصوتية (`tilawa-v2-full` / `tilawa-v2-lite`) عبر **`onnxruntime-web`**.
+## What's New in v0.0.4
 
-> **طبيعة العلاقة البرمجية**: هذا المشروع هو **تكامل (Integration)** لمحرك `@tilawa/core` كحزمة اعتماد رسمية (npm dependency) تعمل في الخلفية بدون واجهة، وليس تفرّعاً (Fork) من مستودع Tilawa. تم بناء طبقة الربط، وخوارزميات التقييم، والواجهة، وتخطيط المصحف بالكامل داخل رصين.
-
-### أبرز تحديثات نسخة `0.0.4` (Release Notes)
-
-1. **التسميع الصوتي الأوفلاين (`@tilawa/core` v2.0.1 + `onnxruntime-web` 1.30.0)**:
-   - تتبّع فوري للكلمات بدون إنترنت مع تشغيل كسول عند الطلب (لا يُحمّل النموذج إلا عند ضغط زر التسميع)، وتصنيف التوقف والتردد (`classifyRecallPauseLevel`)، ومعايرة الأوزان (`calibrateVoiceWeights`)، واقتراح تقييم المراجعة الذكية (`SRS`).
-   - اكتشاف ذكي لموضع القراءة (دعم البدء من الصفحة الثانية، والبدء المباشر من أول كلمة مخفية في المنتصف، وكشف كلمات الاكتشاف الأولى `discoveryPrefixKeys`).
-   - زر **«رفض أحدث خطأ»** لإلغاء آخر خطأ مسجل فوراً، ومنع الأخطاء المتأخرة على المناطق المتجاوَزة، وعدم إيقاف التلاوة إلا بزر المستخدم.
-2. **صفحة الإحصائيات الأسبوعية وخريطة الصفحات (`StatsPage.jsx` + `statsService.js`)**:
-   - تتبّع عدد الصفحات المراجَعة يومياً، وتجميع الأخطاء الأسبوعية المتكررة، وخريطة حرارية لمستوى إتقان الصفحات.
-3. **تخطيط المصحف القياسي ذو 15 سطراً، والافتتاح الدائري، والوضع النهاري**:
-   - تخطيط محسوب مسبقاً بالمتصفح الفعلي لـ `551` صفحة قياسية على الخطوط الثلاثة (`Amiri Quran`, `Scheherazade New`, `Hafs`) بنسبة **0 حالات overflow أو التفاف** عبر `24,795` سطراً، مع مدّ كشيدة متناسق وتحجيم متجهي (`MushafScaledFrame.jsx`).
-   - تصميم دائري لصفحتي الافتتاح (1 و2) مع البسملة داخل الدائرة، وإضافة الوضع النهاري (ورق المصحف)، وعزل وضع الصفحتين برقم الصفحة.
-4. **هيدر مراجعة موحّد واستضافة الويب الرسمية**:
-   - دمج زر التسميع داخل الهيدر الرئيسي، ونشر نسخة الويب على **`https://quranraseen.online`** عبر GitHub Pages وGitHub Actions.
+- **Offline AI Voice Recitation:**
+  - Real-time word tracking and mistake detection (wrong words, omissions, skipped passages) running locally on-device with automatic review rating suggestions.
+  - Loaded on demand only when you start voice recitation, keeping manual review instant.
+  - Supports starting from either page in two-page mode, resuming directly from the first hidden word on partially revealed pages, and dismissing the latest recorded mistake.
+- **15-Line Madinah Mushaf Layout:**
+  - Consistent 15-line page layout across desktop and mobile with three Quranic fonts (`Amiri Quran`, `Scheherazade New`, `Hafs`), circular opening spreads for pages 1–2, and a warm Day Paper theme.
+- **Weekly Statistics:**
+  - Daily page counts, recurring mistake tracking, and a page mastery heatmap.
+- **Web App Hosting:**
+  - Available directly in the browser at [quranraseen.online](https://quranraseen.online).
 
 ---
 
-## Credits & Attribution
+## الشكر والاعتماد (Credits)
 
-Raseen's offline voice recitation and mistake-detection feature is powered by integrating the open-source recitation engine:
+تعتمد ميزة التسميع الصوتي الأوفلاين على دمج محرك التلاوة مفتوح المصدر **[Tilawa](https://github.com/yazinsai/tilawa)** (`@tilawa/core`) من تطوير **`yazinsai`** (ترخيص **MIT** للمكتبة، و**CC BY 4.0** للنماذج الصوتية عبر `onnxruntime-web`).
 
-- **Project**: **Tilawa** (`@tilawa/core` v`2.0.1`)
-- **Author**: **`yazinsai`** — [github.com/yazinsai/tilawa](https://github.com/yazinsai/tilawa)
-- **Licenses**: **MIT** for `@tilawa/core`, **CC BY 4.0** for the v2 ONNX acoustic models (`tilawa-v2-full` / `tilawa-v2-lite`), running locally on-device via **`onnxruntime-web`**.
-
-> **Integration vs. Fork**: Raseen is **not** a fork of Tilawa; it consumes `@tilawa/core` as a headless npm dependency integrated into Raseen's own 5-tier architecture, SRS scheduler, statistics engine, and Mushaf layout renderer.
+Offline voice recitation is powered by integrating **[Tilawa](https://github.com/yazinsai/tilawa)** (`@tilawa/core`) by **`yazinsai`** (**MIT** license for the library, **CC BY 4.0** for the acoustic models via `onnxruntime-web`).
 
 ---
 
