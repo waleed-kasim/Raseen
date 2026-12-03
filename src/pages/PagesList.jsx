@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
-import { StorageService } from '../../services/storage'
-import SurahGridItem from './SurahGridItem'
-import PagesGrid from './PagesGrid'
-import RangeSelectorModal from './RangeSelectorModal'
-import BackButton from '../ui/BackButton'
+import { StorageService } from '../services/storage'
+import { SRSService } from '../services/srs'
+import SurahGridItem from '../components/ui/SurahGridItem'
+import PagesGrid from '../regions/PagesGrid'
+import RangeSelectorModal from '../components/ui/RangeSelectorModal'
+import BackButton from '../components/ui/BackButton'
 
 function PagesList({ onBack, registerBackHandler, pushInternalState }) {
     const [surahs, setSurahs] = useState([])
@@ -12,6 +13,8 @@ function PagesList({ onBack, registerBackHandler, pushInternalState }) {
     const [expandedSurahId, setExpandedSurahId] = useState(null)
     const [showRangeModal, setShowRangeModal] = useState(false)
     const [showInstructions, setShowInstructions] = useState(!StorageService.hasVisitedSection('savedPagesInstructions'))
+    const [showQualityColors, setShowQualityColors] = useState(() => localStorage.getItem('showQualityColors') === 'true')
+    const [normalizedRatings, setNormalizedRatings] = useState({})
 
     // Register hardware back handler
     useEffect(() => {
@@ -45,6 +48,31 @@ function PagesList({ onBack, registerBackHandler, pushInternalState }) {
         setAllPages(pages)
         setMemorizedIds(new Set(StorageService.getMemorizedPageIds()))
     }, [])
+
+    // تحميل التقييمات المسواة عند تحديث المحفوظات أو تفعيل وضع الجودة
+    useEffect(() => {
+        let isMounted = true
+        async function loadRatings() {
+            try {
+                const ratings = await SRSService.getAllNormalizedRatings()
+                if (isMounted) {
+                    setNormalizedRatings(ratings)
+                }
+            } catch (e) {
+                console.error('Failed to load normalized ratings', e)
+            }
+        }
+        loadRatings()
+        return () => { isMounted = false }
+    }, [memorizedIds, showQualityColors])
+
+    const toggleQualityColors = () => {
+        setShowQualityColors(prev => {
+            const next = !prev
+            localStorage.setItem('showQualityColors', String(next))
+            return next
+        })
+    }
 
     const togglePageMemory = (pageId) => {
         const isNowMemorized = StorageService.togglePageMemorized(pageId)
@@ -110,15 +138,27 @@ function PagesList({ onBack, registerBackHandler, pushInternalState }) {
 
             {/* Header Actions */}
             {!expandedSurahId && (
-                <div className="page-header">
-                    <BackButton onClick={handleBackUI} />
-                    <h2 className="page-title">سجل الحفظ</h2>
-                    <button
-                        className="btn btn-outline-gold btn-sm"
-                        onClick={() => setShowRangeModal(true)}
-                    >
-                        <i className="bi bi-list-check me-2"></i> إضافة نطاق
-                    </button>
+                <div className="page-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div className="d-flex align-items-center gap-2">
+                        <BackButton onClick={handleBackUI} />
+                        <h2 className="page-title mb-0">سجل الحفظ</h2>
+                    </div>
+                    <div className="d-flex align-items-center gap-2">
+                        <button
+                            className={`btn btn-sm ${showQualityColors ? 'quality-toggle-active' : 'btn-outline-gold'} quality-toggle-btn`}
+                            onClick={toggleQualityColors}
+                            title="تفعيل/تعطيل ألوان جودة الحفظ والتقييمات"
+                        >
+                            <i className={`bi ${showQualityColors ? 'bi-palette-fill' : 'bi-palette'} me-1`}></i>
+                            {showQualityColors ? 'جودة الحفظ: مفعّلة' : 'ألوان جودة الحفظ'}
+                        </button>
+                        <button
+                            className="btn btn-outline-gold btn-sm"
+                            onClick={() => setShowRangeModal(true)}
+                        >
+                            <i className="bi bi-list-check me-2"></i> إضافة نطاق
+                        </button>
+                    </div>
                 </div>
             )}
 
@@ -139,7 +179,7 @@ function PagesList({ onBack, registerBackHandler, pushInternalState }) {
                         <div>
                             <h6 className="fw-bold text-gold mb-2">طريقة عمل سجل الحفظ</h6>
                             <p className="mb-0 text-muted small" style={{ lineHeight: '1.6' }}>
-                                يجب عليك تحديد الصفحات التي تحفظها يدويا من هذه القائمة. جميع ادوات التطبيق والاختبارات ستعمل فقط على الصفحات التي قمت باختيارها.
+                                يمكنك تحديد الصفحات التي تحفظها يدوياً، أو تفعيل زر "ألوان جودة الحفظ" لمشاهدة تقييم حفظ كل صفحة بدرجات لونية وشارات عائمة تعكس جودة الحفظ والعوامل المحيطة.
                             </p>
                         </div>
                     </div>
@@ -153,7 +193,7 @@ function PagesList({ onBack, registerBackHandler, pushInternalState }) {
                         className="sticky-header shadow-lg mb-3"
                         ref={stickyHeaderRef}
                         style={{
-                            position: 'sticky', // Use sticky or fixed depending on need. Sticky is better usually.
+                            position: 'sticky',
                             top: '0px',
                             zIndex: 100,
                             borderRadius: '0 0 16px 16px'
@@ -167,7 +207,14 @@ function PagesList({ onBack, registerBackHandler, pushInternalState }) {
                             isExpanded={true}
                         />
                         <div className="bg-card border-gold py-2 px-3 d-flex justify-content-between align-items-center rounded-bottom-4">
-                            <div></div> {/* Spacer to keep justification if needed, or just remove */}
+                            <button
+                                className={`btn btn-sm ${showQualityColors ? 'quality-toggle-active' : 'btn-outline-secondary text-white'} quality-toggle-btn`}
+                                onClick={toggleQualityColors}
+                                title="تفعيل/تعطيل ألوان جودة الحفظ"
+                            >
+                                <i className={`bi ${showQualityColors ? 'bi-palette-fill' : 'bi-palette'} me-1`}></i>
+                                {showQualityColors ? 'جودة الحفظ: مفعّلة' : 'ألوان جودة الحفظ'}
+                            </button>
                             <button
                                 className="btn btn-sm btn-gold"
                                 onClick={(e) => {
@@ -187,6 +234,8 @@ function PagesList({ onBack, registerBackHandler, pushInternalState }) {
                         pages={getSurahPages(activeSurah.id)}
                         memorizedIds={memorizedIds}
                         onTogglePage={togglePageMemory}
+                        showQualityColors={showQualityColors}
+                        normalizedRatings={normalizedRatings}
                     />
                 </div>
             )}

@@ -1,16 +1,16 @@
 import React from 'react';
-import TruncatedOption from '../../components/ui/TruncatedOption';
+import TruncatedOption from './TruncatedOption';
 
 /**
- * OptionsContainer is a shared React-Bootstrap utility component
+ * OptionsContainer is a shared component (T2 Micro-Component)
  * that renders the standard grid of answer options for game modes.
  */
 const OptionsContainer = ({ options, answered, selectedOption, onSelect }) => {
     return (
-        <div className={`answer-options d-grid gap-2 page-recognition-grid mb-5 ${answered ? '' : 'pb-5'}`}>
+        <div id="game-options-container" className={`answer-options d-grid gap-2 page-recognition-grid mb-5 ${answered ? '' : 'pb-5'}`}>
             {options.map((opt, idx) => (
                 <TruncatedOption
-                    key={idx}
+                    key={opt.id || `opt-${idx}`}
                     text={opt.text}
                     isSelected={selectedOption === idx}
                     onSelect={() => !answered && onSelect(idx)}

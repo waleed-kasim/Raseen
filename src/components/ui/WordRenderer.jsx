@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { cloneElement, useState, useEffect, useRef, useCallback } from 'react'
 import { annotationService } from '../../services/annotations'
 import AnnotationContextMenu from './AnnotationContextMenu'
 import AnnotationInputModal from './AnnotationInputModal'
@@ -6,13 +6,16 @@ import AnnotationTooltip from './AnnotationTooltip'
 import MobileAnnotationViewer from './MobileAnnotationViewer'
 import AnnotationToast from './AnnotationToast'
 import AyahSeparator from './AyahSeparator'
+import Bismillah from './Bismillah'
 import { toArabicIndic } from '../../utils/javascUtil/arabicUtils'
 import mutashabihatPhrases from '../../data/mutashabihat_phrases.json'
 import mutashabihatVerses from '../../data/mutashabihat_verses.json'
 import { StorageService } from '../../services/storage'
 import { calculateCCI, getLCSIndices, normalizeArabic } from '../../utils/similarity'
+import { applyKashidaToWord, getOpeningMushafLayout, getPrecomputedMushafLayout, measureArabicVisualWidth } from '../../core/mushafLayout'
+import MushafScaledFrame from './MushafScaledFrame'
 
-function WordRenderer({ ayahs, surahId, pageId, fontFamily, fontWeight, fontStyle, onJumpToPageNumber }) {
+function WordRenderer({ ayahs, surahId, pageId, pageNumber = null, fontFamily, fontWeight, fontStyle, onJumpToPageNumber, voice = null, standardMushaf = false }) {
     // State
     const [annotations, setAnnotations] = useState({})
     const [selectedWordIds, setSelectedWordIds] = useState(new Set())
@@ -30,7 +33,7 @@ function WordRenderer({ ayahs, surahId, pageId, fontFamily, fontWeight, fontStyl
         const key = `${surahId}:${ayahNum}`
         const phraseIds = mutashabihatVerses[key]
         if (!phraseIds) return null
-        
+
         for (const phraseId of phraseIds) {
             if (!highlightablePhrases.has(phraseId)) continue
             const phraseData = mutashabihatPhrases[phraseId]
@@ -51,7 +54,7 @@ function WordRenderer({ ayahs, surahId, pageId, fontFamily, fontWeight, fontStyl
     useEffect(() => {
         const memorizedPageIds = new Set(StorageService.getMemorizedPageIds())
         const sortedPages = StorageService.getSortedPages()
-        
+
         // If current page itself is not memorized, hide all mutashabihat completely
         const isCurrentPageMemorized = StorageService.isPageMemorized(pageId)
         if (!isCurrentPageMemorized) {
@@ -60,7 +63,7 @@ function WordRenderer({ ayahs, surahId, pageId, fontFamily, fontWeight, fontStyl
         }
 
         const active = new Set()
-        
+
         // Gather phraseIds present in the ayahs of the current page
         const pagePhraseIds = new Set()
         ayahs.forEach(ayah => {
@@ -70,7 +73,7 @@ function WordRenderer({ ayahs, surahId, pageId, fontFamily, fontWeight, fontStyl
                 ids.forEach(id => pagePhraseIds.add(id))
             }
         })
-        
+
         // Only highlight if the group has at least 2 memorized occurrences
         for (const phraseId of pagePhraseIds) {
             const phraseData = mutashabihatPhrases[phraseId]
@@ -89,7 +92,7 @@ function WordRenderer({ ayahs, surahId, pageId, fontFamily, fontWeight, fontStyl
                 }
             }
         }
-        
+
         setHighlightablePhrases(active)
     }, [ayahs, surahId, pageId])
 
@@ -198,7 +201,7 @@ function WordRenderer({ ayahs, surahId, pageId, fontFamily, fontWeight, fontStyl
         const wordAyahNum = parseInt(parts[1])
         const wordIdx = parseInt(parts[2])
         const mutashabihahInfo = getMutashabihahPhrase(wordAyahNum, wordIdx)
-        
+
         if (mutashabihahInfo && selectedWordIds.size === 0 && !mobileAnchor) {
             setActiveMutashabihah({
                 phraseId: mutashabihahInfo.phraseId,
@@ -554,107 +557,173 @@ function WordRenderer({ ayahs, surahId, pageId, fontFamily, fontWeight, fontStyl
             onMouseUp={handleTextSelection}
             onClick={handleEmptyClick}
         >
-            {sortedAyahs.map(ayah => {
-                const words = ayah.text.split(/\s+/) // Split by whitespace
-                return (
-                    <span key={ayah.number} className="ayah-container">
-                        {words.map((word, index) => {
-                            if (!word) return null
-                            const wordId = `${surahId}_${ayah.number}_${index}`
+            {(() => {
+                const ayahNodes = sortedAyahs.map(ayah => {
+                    const words = ayah.text.split(/\s+/) // Split by whitespace
+                    const wordNodes = words.map((word, index) => {
+                        if (!word) return null
+                        const wordId = `${surahId}_${ayah.number}_${index}`
 
-                            // Find all matching annotations
-                            const wordAnns = Object.values(annotations).filter(ann =>
-                                (ann.wordIds && ann.wordIds.includes(wordId)) || ann.id === wordId
-                            )
+                        // Find all matching annotations
+                        const wordAnns = Object.values(annotations).filter(ann =>
+                            (ann.wordIds && ann.wordIds.includes(wordId)) || ann.id === wordId
+                        )
 
-                            const isSelected = selectedWordIds.has(wordId)
-                            const isAnchor = mobileAnchor === wordId
+                        const isSelected = selectedWordIds.has(wordId)
+                        const isAnchor = mobileAnchor === wordId
 
-                            // Mutashabihah check
-                            const wordParts = wordId.split('_')
-                            const wordAyahNum = parseInt(wordParts[1])
-                            const wordIdx = parseInt(wordParts[2])
-                            const mutashabihahInfo = getMutashabihahPhrase(wordAyahNum, wordIdx)
-                            const hasMutashabihah = !!mutashabihahInfo
+                        // Mutashabihah check
+                        const wordParts = wordId.split('_')
+                        const wordAyahNum = parseInt(wordParts[1])
+                        const wordIdx = parseInt(wordParts[2])
+                        const mutashabihahInfo = getMutashabihahPhrase(wordAyahNum, wordIdx)
+                        const hasMutashabihah = !!mutashabihahInfo
 
-                            // Determine display flags
-                            const hasDifficultyHigh = wordAnns.some(a => a.difficulty === 'high')
-                            const hasDifficultyMedium = wordAnns.some(a => a.difficulty === 'medium')
-                            const hasReflection = wordAnns.some(a => a.reflection)
-                            const hasNote = wordAnns.some(a => a.notes)
+                        // Determine display flags
+                        const hasDifficultyHigh = wordAnns.some(a => a.difficulty === 'high')
+                        const hasDifficultyMedium = wordAnns.some(a => a.difficulty === 'medium')
+                        const hasReflection = wordAnns.some(a => a.reflection)
+                        const hasNote = wordAnns.some(a => a.notes)
 
-                            // Indicators are shown based on wordAnns existence
-                            let classes = 'interactive-word'
-                            if (isSelected) classes += ' word-selected'
-                            if (isAnchor) classes += ' word-anchor'
-                            if (hasDifficultyHigh) classes += ' word-difficulty-high'
-                            else if (hasDifficultyMedium) classes += ' word-difficulty-medium'
-                            if (hasReflection) classes += ' word-has-reflection'
-                            if (hasNote) classes += ' word-has-note'
-                            if (hasMutashabihah) classes += ' word-has-mutashabihah'
+                        // Indicators are shown based on wordAnns existence
+                        let classes = 'interactive-word'
+                        if (isSelected) classes += ' word-selected'
+                        if (isAnchor) classes += ' word-anchor'
+                        if (hasDifficultyHigh) classes += ' word-difficulty-high'
+                        else if (hasDifficultyMedium) classes += ' word-difficulty-medium'
+                        if (hasReflection) classes += ' word-has-reflection'
+                        if (hasNote) classes += ' word-has-note'
+                        if (hasMutashabihah) classes += ' word-has-mutashabihah'
 
-                            return (
-                                <span
-                                    key={wordId}
-                                    className={classes}
-                                    data-word-id={wordId}
-                                    onMouseEnter={(e) => wordAnns.length > 0 && handleWordHover(wordId, e)}
-                                    // Mobile Hold Logic
-                                    onTouchStart={(e) => {
-                                        if (wordAnns.length > 0) {
-                                            const touch = e.touches[0]
-                                            const pos = { x: touch.clientX, y: touch.clientY }
+                        const voiceKey = voice?.wordIdToKey?.get(wordId) || null
+                        const voiceMark = voiceKey ? voice?.marksByKey?.[voiceKey] : null
+                        if (voiceKey && voice?.cursorKey === voiceKey) classes += ' interactive-word--voice-current'
+                        if (voiceMark?.state === 'confirmed') classes += ' interactive-word--voice-confirmed'
+                        else if (voiceMark?.state === 'suspected') classes += ' interactive-word--voice-suspected'
 
-                                            // Start simple timer
-                                            longPressTimerRef.current = setTimeout(() => {
-                                                isLongPressRef.current = true
-                                                setMobileToast({ annotations: wordAnns, position: pos })
-                                                // Vibration feedback if supported
-                                                if (navigator.vibrate) navigator.vibrate(50)
-                                            }, 500) // 500ms for long press
-                                        }
-                                    }}
-                                    onTouchEnd={(e) => {
-                                        if (longPressTimerRef.current) {
-                                            clearTimeout(longPressTimerRef.current)
-                                            longPressTimerRef.current = null
-                                        }
-                                        if (!isLongPressRef.current) {
-                                            handleTextSelection() // Continue with normal selection if not long press
-                                        }
-                                    }}
-                                    onTouchMove={() => {
-                                        // Cancel long press if finger moves
-                                        if (longPressTimerRef.current) {
-                                            clearTimeout(longPressTimerRef.current)
-                                            longPressTimerRef.current = null
-                                        }
-                                    }}
-                                    onMouseLeave={handleMouseLeave}
+                        return (
+                            <span
+                                key={wordId}
+                                id={voice?.idPrefix ? `${voice.idPrefix}-word-${wordId}` : undefined}
+                                className={classes}
+                                data-word-id={wordId}
+                                onMouseEnter={(e) => wordAnns.length > 0 && handleWordHover(wordId, e)}
+                                // Mobile Hold Logic
+                                onTouchStart={(e) => {
+                                    if (wordAnns.length > 0) {
+                                        const touch = e.touches[0]
+                                        const pos = { x: touch.clientX, y: touch.clientY }
 
-                                    // onClick handles single click for word notes vs selection
-                                    // If Long Press occurred, onClick event usually still fires on some browsers?
-                                    // We guard it with isLongPressRef in handleWordClick
-                                    onClick={(e) => {
-                                        if (hasMutashabihah) {
-                                            setActiveMutashabihah({
-                                                phraseId: mutashabihahInfo.phraseId,
-                                                currentAyahKey: `${surahId}:${ayah.number}`
-                                            });
-                                            e.stopPropagation();
-                                            return;
-                                        }
-                                        handleWordClick(wordId, e);
-                                    }}
-                                >
-                                    {word}{' '}
-                                </span>
-                            )
-                        })}
-                        <AyahSeparator number={ayah.number} />
-                    </span>
-                )
-            })}
+                                        // Start simple timer
+                                        longPressTimerRef.current = setTimeout(() => {
+                                            isLongPressRef.current = true
+                                            setMobileToast({ annotations: wordAnns, position: pos })
+                                            // Vibration feedback if supported
+                                            if (navigator.vibrate) navigator.vibrate(50)
+                                        }, 500) // 500ms for long press
+                                    }
+                                }}
+                                onTouchEnd={(e) => {
+                                    if (longPressTimerRef.current) {
+                                        clearTimeout(longPressTimerRef.current)
+                                        longPressTimerRef.current = null
+                                    }
+                                    if (!isLongPressRef.current) {
+                                        handleTextSelection() // Continue with normal selection if not long press
+                                    }
+                                }}
+                                onTouchMove={() => {
+                                    // Cancel long press if finger moves
+                                    if (longPressTimerRef.current) {
+                                        clearTimeout(longPressTimerRef.current)
+                                        longPressTimerRef.current = null
+                                    }
+                                }}
+                                onMouseLeave={handleMouseLeave}
+
+                                // onClick handles single click for word notes vs selection
+                                // If Long Press occurred, onClick event usually still fires on some browsers?
+                                // We guard it with isLongPressRef in handleWordClick
+                                onClick={(e) => {
+                                    if (hasMutashabihah) {
+                                        setActiveMutashabihah({
+                                            phraseId: mutashabihahInfo.phraseId,
+                                            currentAyahKey: `${surahId}:${ayah.number}`
+                                        });
+                                        e.stopPropagation();
+                                        return;
+                                    }
+                                    handleWordClick(wordId, e);
+                                }}
+                            >
+                                {word}{' '}
+                            </span>
+                        )
+                    })
+                    const isOpeningPage = Number(pageNumber) === 1 || Number(pageNumber) === 2
+                    if (standardMushaf || isOpeningPage) {
+                        const filtered = wordNodes
+                            .map((wn, idx) => (wn ? { wn, text: words[idx], idx } : null))
+                            .filter(Boolean)
+                        return filtered.map((item, wIdx) => {
+                            const isEnd = wIdx === filtered.length - 1
+                            return {
+                                text: item.text,
+                                isEnd,
+                                ayahNumber: ayah.number,
+                                weight: measureArabicVisualWidth(item.text, isEnd),
+                                renderNode: (displayWord) => (
+                                    <span key={`${ayah.number}-${wIdx}`} className="mushaf-word-unit">
+                                        {cloneElement(item.wn, {}, `${displayWord} `)}
+                                        {isEnd && <AyahSeparator number={ayah.number} />}{' '}
+                                    </span>
+                                ),
+                            }
+                        })
+                    }
+                    return (
+                        <span key={ayah.number} className="ayah-container">
+                            {wordNodes}
+                            <AyahSeparator number={ayah.number} />
+                        </span>
+                    )
+                })
+                const flatAllUnits = ayahNodes.flat().map((u, idx) => ({ ...u, globalIdx: idx }))
+                const openingLayout = (Number(pageNumber) === 1 || Number(pageNumber) === 2)
+                    ? getOpeningMushafLayout(flatAllUnits, pageNumber)
+                    : null
+                if (openingLayout) {
+                    return (
+                        <div className="mushaf-opening-frame">
+                            {Number(pageNumber) === 2 && <Bismillah className="mb-1" />}
+                            <MushafScaledFrame fontScale={1.0} virtualWidth={590}>
+                                {openingLayout.lines.map((lineItems, lIdx) => (
+                                    <div key={lIdx} className="mushaf-line mushaf-line--opening">
+                                        {lineItems.map((u) => u.renderNode(u.text))}
+                                    </div>
+                                ))}
+                            </MushafScaledFrame>
+                        </div>
+                    )
+                }
+                if (standardMushaf) {
+                    const flatUnits = flatAllUnits
+                    if (flatUnits.length >= 60) {
+                        const { lines, kashidaByItemIndex, fontScale } = getPrecomputedMushafLayout(flatUnits, pageNumber, (u) => u.weight, fontFamily)
+                        return (
+                            <MushafScaledFrame fontScale={fontScale}>
+                                {lines.map((lineItems, lIdx) => (
+                                    <div key={lIdx} className="mushaf-line">
+                                        {lineItems.map((u) => u.renderNode(applyKashidaToWord(u.text, kashidaByItemIndex[u.globalIdx] || 0)))}
+                                    </div>
+                                ))}
+                            </MushafScaledFrame>
+                        )
+                    }
+                    return flatUnits.map((u) => u.renderNode(u.text))
+                }
+                return ayahNodes
+            })()}
 
 
 
@@ -836,7 +905,7 @@ export function MutashabihatViewerModal({ phraseId, currentAyahKey, onClose, onJ
 
     const srcKey = activePhrase.source.key
     const srcAyah = StorageService.getAyahBySurahAndNumber(
-        parseInt(srcKey.split(':')[0]), 
+        parseInt(srcKey.split(':')[0]),
         parseInt(srcKey.split(':')[1])
     )
     let phraseText = ''
@@ -886,10 +955,10 @@ export function MutashabihatViewerModal({ phraseId, currentAyahKey, onClose, onJ
                     </h5>
                     <button className="btn-close btn-close-white" onClick={onClose}></button>
                 </div>
-                
+
                 <div className="p-3 overflow-auto flex-grow-1 custom-scrollbar text-end" style={{ direction: 'rtl' }}>
                     <p className="text-muted small mb-3">هذه العبارة تتكرر في {items.length} مواضع محفوظة في محفوظك:</p>
-                    
+
                     <div className="d-flex flex-column gap-3">
                         {(() => {
                             const currentAyahItem = items.find(item => item.key === currentAyahKey);
@@ -945,7 +1014,7 @@ export function MutashabihatViewerModal({ phraseId, currentAyahKey, onClose, onJ
                                                     صفحة {toArabicIndic(item.pageNumber)}
                                                 </span>
                                                 {item.pageNumber && onJumpToPage && (
-                                                    <button 
+                                                    <button
                                                         className="btn btn-sm btn-link p-0 text-decoration-none text-info"
                                                         onClick={() => {
                                                             onJumpToPage(item.pageNumber)
@@ -958,15 +1027,15 @@ export function MutashabihatViewerModal({ phraseId, currentAyahKey, onClose, onJ
                                                 )}
                                             </div>
                                         </div>
-                                        
-                                        <p className="mb-0 text-white text-center" style={{ 
-                                            lineHeight: '2.2', 
-                                            fontSize: '1.2rem', 
+
+                                        <p className="mb-0 text-white text-center" style={{
+                                            lineHeight: '2.2',
+                                            fontSize: '1.2rem',
                                             fontFamily: 'var(--font-quran)'
                                         }}>
                                             {words.map((word, wIdx) => {
                                                 const isSharedPhrase = item.ranges.some(([start, end]) => wIdx >= start && wIdx < end)
-                                                
+
                                                 let wordStyle = {}
                                                 if (isSharedPhrase) {
                                                     wordStyle = {

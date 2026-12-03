@@ -60,9 +60,22 @@ const FirstTimeModal = ({ onClose }) => {
                         هذه نسخة تجريبية
                     </div>
 
-                    <p className="text-light mb-4 text-start" style={{ lineHeight: '1.8', fontSize: '1.1rem' }}>
-                        هذا التطبيق نسخة تجريبية ومحدودة إلى سورة البقرة فقط. يرجى التواصل معنا في حال وجود اي ملاحظات او اخطاء برمجية، او لتقديم الاقتراحات عبر الوسائل التالية:
-                    </p>
+                    <div className="text-light mb-4" dir="rtl" style={{ textAlign: 'right', lineHeight: '1.75', fontSize: '0.98rem' }}>
+                        <p className="mb-2">
+                            هذه نسخة تجريبية من تطبيق <strong>رصين</strong>، يرجى الانتباه للملاحظات التالية:
+                        </p>
+                        <ul className="mb-2" style={{ listStyleType: 'disc', paddingRight: '1.25rem', paddingLeft: 0, textAlign: 'right' }}>
+                            <li className="mb-1">
+                                قد يظهر رسم بعض الكلمات غير دقيق في أحد الخطوط بينما يظهر بشكل صحيح في خط آخر (يمكنك التبديل بين الخطوط من إعدادات العرض).
+                            </li>
+                            <li className="mb-1">
+                                ميزة <strong>التسميع الصوتي</strong> تجريبية؛ دقتها ما زالت محدودة ولا ترصد أحكام التجويد.
+                            </li>
+                        </ul>
+                        <p className="mb-0 text-muted small">
+                            في حال وجود أي ملاحظات أو أخطاء برمجية، يرجى التواصل معنا عبر الوسائل التالية:
+                        </p>
+                    </div>
 
                     <div className="bg-dark rounded-3 p-3 mb-4 border border-secondary">
                         <div className="text-center mb-3">
@@ -71,9 +84,6 @@ const FirstTimeModal = ({ onClose }) => {
                         <div className="d-flex justify-content-center gap-2">
                             <a href="https://wa.me/962788644248" target="_blank" rel="noreferrer" className="btn btn-sm btn-success rounded-pill flex-grow-1">
                                 <i className="bi bi-whatsapp me-1"></i> واتساب
-                            </a>
-                            <a href="https://t.me/+962788644248" target="_blank" rel="noreferrer" className="btn btn-sm btn-info rounded-pill flex-grow-1 text-white">
-                                <i className="bi bi-telegram me-1"></i> تيليجرام
                             </a>
                         </div>
                     </div>

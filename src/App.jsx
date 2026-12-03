@@ -1,13 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import MainMenu from './components/ui/MainMenu'
-import GameArea from './components/game/GameArea'
-import PagesList from './components/pages/PagesList'
-import SettingsPage from './components/pages/SettingsPage'
-
-import ThemesList from './components/pages/ThemesList'
-import MutashabihatTrainer from './components/pages/MutashabihatTrainer'
-import MaskedReview from './components/game/MaskedReview'
-import RegularReview from './components/game/RegularReview'
+import MainMenu from './regions/MainMenu'
+import GameArea from './regions/GameArea'
+import PagesList from './pages/PagesList'
+import SettingsPage from './pages/SettingsPage'
+import StatsPage from './pages/StatsPage'
+import ThemesList from './pages/ThemesList'
+import MutashabihatTrainer from './pages/MutashabihatTrainer'
+import MaskedReview from './pages/MaskedReview'
+import RegularReview from './pages/RegularReview'
 import ToastNotification from './components/ui/ToastNotification'
 import { StorageService } from './services/storage'
 
@@ -312,6 +312,7 @@ function App() {
               onRegularReview={() => handleStartReview('regular-review')}
               onShowThemes={handleShowThemes}
               onShowMutashabihat={handleShowMutashabihat}
+              onShowStats={() => setCurrentView('stats')}
               onShowContact={() => setShowFirstTimeModal(true)}
             />
           )}
@@ -356,6 +357,11 @@ function App() {
                 showToast={showToast}
               />
             )}
+
+          {/* Statistics Page */}
+          {currentView === 'stats' && (
+            <StatsPage onBack={goToMenu} />
+          )}
         </div>
       )}
 

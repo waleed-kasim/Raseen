@@ -6,7 +6,7 @@ import TutorialOverlay from '../../ui/TutorialOverlay'
 import AyahSeparator from '../../ui/AyahSeparator'
 import FixedConfirmButton from '../../ui/FixedConfirmButton'
 import { useSRSEngine } from '../../../hooks/game/useSRSEngine'
-import OptionsContainer from '../../../utils/reactUtil/OptionsContainer'
+import OptionsContainer from '../../ui/OptionsContainer'
 
 const FirstAyahMode = ({ onUpdateScore, onBack, showToast }) => {
     const [currentPage, setCurrentPage] = useState(null)

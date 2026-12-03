@@ -26,3 +26,10 @@ dist-ssr
 # Electron builds
 dist-electron
 dist-electron/*
+
+.agent-bridge/
+public/tilawa/v2/
+.history/
+tilawa-main/
+data-sources/
+graphify-out/

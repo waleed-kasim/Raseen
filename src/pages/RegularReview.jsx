@@ -1,16 +1,22 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { StorageService } from '../../services/storage'
-import { SRSService } from '../../services/srs'
-import { THEMES_DATA } from '../../data/themes'
-import WordRenderer from '../ui/WordRenderer'
-import SurahDivider from '../ui/SurahDivider'
-import BlurredChunk from '../ui/BlurredChunk'
-import Bismillah from '../ui/Bismillah'
-import { toArabicIndic } from '../../utils/javascUtil/arabicUtils'
-import BackButton from '../ui/BackButton'
-import TutorialOverlay from '../ui/TutorialOverlay'
-import ReviewEngine from './engine/ReviewEngine'
-import RatingButtons from '../ui/RatingButtons'
+import { StorageService } from '../services/storage'
+import { SRSService } from '../services/srs'
+import { THEMES_DATA } from '../data/themes'
+import WordRenderer from '../components/ui/WordRenderer'
+import SurahDivider from '../components/ui/SurahDivider'
+import BlurredChunk from '../components/ui/BlurredChunk'
+import Bismillah from '../components/ui/Bismillah'
+import { toArabicIndic } from '../core/arabicUtils'
+import BackButton from '../components/ui/BackButton'
+import TutorialOverlay from '../components/ui/TutorialOverlay'
+import ReviewEngine from '../components/game/engine/ReviewEngine'
+import RatingButtons from '../components/ui/RatingButtons'
+import VoiceRecitationBar, { VoiceRecitationButton } from '../components/ui/VoiceRecitationBar'
+import { useVoiceRecitation } from '../regions/useVoiceRecitation'
+import { buildTilawaTargets } from '../services/tilawaWordMap'
+import { calibrateVoiceWeights } from '../services/tilawaMistakes'
+import { recordRatingHistory } from '../services/statsService'
+import { isStandardMushafPage } from '../core/mushafLayout'
 
 const RegularReview = ({ onBack, showToast }) => {
     const [pages, setPages] = useState([])
@@ -30,6 +36,12 @@ const RegularReview = ({ onBack, showToast }) => {
     const engineRef = useRef(null)
 
     const [selectedFont, setSelectedFont] = useState(localStorage.getItem('regularReviewFont') || 'Amiri Quran')
+    const [pageThemeMode, setPageThemeMode] = useState(() => localStorage.getItem('raseenPageTheme') || 'night')
+
+    const handlePageThemeChange = (theme) => {
+        setPageThemeMode(theme)
+        localStorage.setItem('raseenPageTheme', theme)
+    }
 
     // Font Options
     const quranFonts = [
@@ -62,14 +74,14 @@ const RegularReview = ({ onBack, showToast }) => {
             if (screen.orientation && typeof screen.orientation.unlock === 'function') {
                 try {
                     screen.orientation.unlock()
-                } catch (e) {}
+                } catch (e) { }
             }
         }
     }, [mode])
 
     useEffect(() => {
         const savedMode = localStorage.getItem('regularReviewMode')
-        setMode(savedMode || 'flip')
+        setMode(savedMode === 'twopage' ? 'twopage' : 'flip')
     }, [])
 
     useEffect(() => {
@@ -127,9 +139,14 @@ const RegularReview = ({ onBack, showToast }) => {
     const [showTutorial, setShowTutorial] = useState(false)
     const [tutorialSteps] = useState([
         {
-            title: "المراجعة العادية",
-            description: "راجع صفحاتك بهدوء. تصفح المصحف وقيّم حفظك بصدق.",
-            icon: "bi-book-half"
+            title: "تدوين الملاحظات على الكلمات",
+            description: "ظلّل أي كلمة أو اضغط عليها مطولاً لتمييزها كـ «صعبة» أو كتابة ملاحظة تذكّرك بها في المراجعات القادمة.",
+            icon: "bi-pencil-square"
+        },
+        {
+            title: "التسميع الصوتي والانتقال السريع",
+            description: "اضغط «تسميع» بالأعلى لاختبار حفظك صوتياً دون إنترنت، واضغط على رقم الصفحة في العنوان للقفز مباشرة لأي صفحة.",
+            icon: "bi-mic-fill"
         }
     ])
 
@@ -187,6 +204,16 @@ const RegularReview = ({ onBack, showToast }) => {
 
     // Rating
     const handleRating = (pageId, rating) => {
+        if (voice.lastReport || voice.suggestion) {
+            calibrateVoiceWeights({ suggestion: voice.suggestion, report: voice.lastReport, userGrade: rating })
+        }
+        const ratedPage = pages.find(p => p.id === pageId)
+        recordRatingHistory({
+            pageId,
+            surahName: ratedPage?.surahName || '',
+            pageNumber: ratedPage?.pageNumber || null,
+            rating,
+        })
         // Joint evaluation for two-page mode
         if (mode === 'twopage') {
             const pair = pagePairs.find(p => p.right?.id === pageId || p.left?.id === pageId)
@@ -278,6 +305,40 @@ const RegularReview = ({ onBack, showToast }) => {
         onBack()
     }
 
+    const activeVoiceChunks = useMemo(() => {
+        if (pages.length === 0) return []
+        const activePages = mode === 'twopage'
+            ? [pages[currentIndex], pages[currentIndex + 1]].filter(Boolean)
+            : [pages[currentIndex]].filter(Boolean)
+        const out = []
+        for (const p of activePages) {
+            const pageChunks = p.chunks || [{ ...p, isMemorized: true }]
+            for (const c of pageChunks) {
+                if (c.isMemorized !== false && Array.isArray(c.ayahs) && c.ayahs.length > 0) {
+                    out.push({
+                        chunkId: c.id,
+                        surahId: c.surahId,
+                        surahName: c.surahName,
+                        ayahs: c.ayahs,
+                    })
+                }
+            }
+        }
+        return out
+    }, [pages, currentIndex, mode])
+
+    const voiceTargets = useMemo(() => buildTilawaTargets(activeVoiceChunks), [activeVoiceChunks])
+    const voiceReviewKey = useMemo(
+        () => `regular:${activeVoiceChunks.map(c => c.chunkId).join('|')}`,
+        [activeVoiceChunks]
+    )
+
+    const voice = useVoiceRecitation({
+        reviewKey: voiceReviewKey,
+        targets: voiceTargets,
+        enabled: !sessionComplete && pages.length > 0,
+    })
+
     if (!mode || pages.length === 0) {
         return (
             <div className="d-flex justify-content-center align-items-center" style={{ minHeight: '50vh' }}>
@@ -311,21 +372,31 @@ const RegularReview = ({ onBack, showToast }) => {
         const chunks = page.chunks || [{ ...page, isMemorized: true }]
         const isTwoPage = mode === 'twopage'
 
+        const dayClass = pageThemeMode === 'day' ? 'mushaf-day-mode' : ''
         return (
-            <div className={isTwoPage ? "two-page-card" : "card bg-dark border-gold shadow-lg mb-4 smart-review-card-width"} style={isTwoPage ? {} : { borderRadius: '12px' }}>
-                <div className="card-header bg-transparent border-gold d-flex justify-content-between align-items-center py-2">
-                    <span className="text-gold fw-bold" style={{ fontSize: '0.85rem' }}>
-                        <i className="bi bi-journal-text me-1"></i>
-                        {page.isComposite ? page.surahName : `سورة ${page.surahName}`}
-                    </span>
-                    <div className="d-flex align-items-center gap-2">
-                        {pageTheme && <span className="badge bg-info bg-opacity-25 text-info x-small" style={{ fontSize: '0.65rem' }}>{pageTheme}</span>}
-                        <span className="badge bg-warning bg-opacity-25 text-warning" style={{ fontSize: '0.65rem' }}>
-                            صفحة {toArabicIndic(page.pageNumber)}
-                        </span>
-                    </div>
+            <div className={isTwoPage ? `two-page-card ${dayClass}` : `card bg-dark border-gold shadow-lg mb-4 smart-review-card-width ${dayClass}`} style={isTwoPage ? {} : { borderRadius: '12px' }}>
+                <div className={`card-header bg-transparent border-gold d-flex align-items-center py-2 ${isTwoPage ? 'justify-content-center' : 'justify-content-between'}`}>
+                    {isTwoPage ? (
+                        <div className="two-page-spread-meta">
+                            <span>{page.isComposite ? page.surahName : `سورة ${page.surahName}`}</span>
+                            <span className="two-page-spread-meta__sep">•</span>
+                            <span className="two-page-spread-meta__page">صفحة {toArabicIndic(page.pageNumber)}</span>
+                        </div>
+                    ) : (
+                        <>
+                            <span className="text-gold fw-bold" style={{ fontSize: '0.85rem' }}>
+                                {page.isComposite ? page.surahName : `سورة ${page.surahName}`}
+                            </span>
+                            <div className="d-flex align-items-center gap-2">
+                                {pageTheme && <span className="badge bg-info bg-opacity-25 text-info x-small" style={{ fontSize: '0.65rem' }}>{pageTheme}</span>}
+                                <span className="badge bg-warning bg-opacity-25 text-warning" style={{ fontSize: '0.65rem' }}>
+                                    صفحة {toArabicIndic(page.pageNumber)}
+                                </span>
+                            </div>
+                        </>
+                    )}
                 </div>
-                <div className={isTwoPage ? "card-body p-2 p-md-3 flex-grow-1 overflow-auto custom-scrollbar" : ""}>
+                <div className={isTwoPage ? "card-body p-2 p-md-3 flex-grow-1" : ""}>
                     {chunks.map((chunk, idx) => {
                         const isSurahStart = chunk.ayahs && chunk.ayahs.some(a => a.number === 1)
                         const showBismillah = isSurahStart && chunk.surahId !== 9 && chunk.surahId !== 1
@@ -334,12 +405,29 @@ const RegularReview = ({ onBack, showToast }) => {
                         return (
                             <div key={chunk.id} className={isTwoPage ? "" : "card-body p-3 p-md-4 text-center"}>
                                 {showDivider && <SurahDivider surahName={chunk.surahName} />}
-                                {showBismillah && <Bismillah />}
+                                {showBismillah && page.pageNumber !== 2 && <Bismillah />}
 
                                 {chunk.isMemorized ? (
                                     <div className="memorized-chunk-wrapper">
                                         <div className="quran-text text-center" style={{ lineHeight: '2.3', fontSize: isTwoPage ? undefined : '1.2rem', fontFamily: actualFontFamily, fontWeight: actualFontWeight, fontStyle: actualFontStyle }}>
-                                            <WordRenderer ayahs={chunk.ayahs} pageId={chunk.id} surahId={chunk.surahId} fontFamily={actualFontFamily} fontWeight={actualFontWeight} fontStyle={actualFontStyle} onJumpToPageNumber={handleJumpToPageNumber} />
+                                            <WordRenderer
+                                                ayahs={chunk.ayahs}
+                                                pageId={chunk.id}
+                                                pageNumber={page.pageNumber}
+                                                surahId={chunk.surahId}
+                                                fontFamily={actualFontFamily}
+                                                fontWeight={actualFontWeight}
+                                                fontStyle={actualFontStyle}
+                                                onJumpToPageNumber={handleJumpToPageNumber}
+                                                standardMushaf={isStandardMushafPage({ pageNumber: page.pageNumber, isComposite: page.isComposite, chunks })}
+                                                voice={voice.selectedTarget?.chunkId === chunk.id ? {
+                                                    idPrefix: 'regular-review',
+                                                    cursorKey: voice.currentKey,
+                                                    marksByKey: voice.marksByKey,
+                                                    recallMarksByKey: voice.recallMarksByKey,
+                                                    wordIdToKey: voice.wordIdToKey,
+                                                } : null}
+                                            />
                                         </div>
                                     </div>
                                 ) : (
@@ -399,9 +487,9 @@ const RegularReview = ({ onBack, showToast }) => {
                 </div>
             )}
 
-            <div className={`regular-review-container ${mode === 'twopage' ? 'twopage-grid-layout' : 'container py-3'} ${showRotateOverlay ? 'd-none' : ''}`} style={{ maxWidth: mode === 'twopage' ? '100%' : '850px' }}>
+            <div className={`regular-review-container position-relative ${mode === 'twopage' ? 'twopage-grid-layout' : 'container py-3'} ${showRotateOverlay ? 'd-none' : ''}`} style={{ maxWidth: mode === 'twopage' ? '100%' : '850px' }}>
                 {/* Header */}
-                <div className={`d-flex justify-content-between align-items-center ${mode === 'twopage' ? 'twopage-header px-3' : 'mb-3'}`}>
+                <div className={`d-flex justify-content-between align-items-center ${mode === 'twopage' ? 'twopage-header px-3' : 'mb-2'}`}>
                     <BackButton onClick={onBack} className="btn-sm" />
                     <div className="text-center d-flex flex-column align-items-center relative">
                         <div className="d-flex align-items-center justify-content-center gap-2">
@@ -434,13 +522,19 @@ const RegularReview = ({ onBack, showToast }) => {
                             )}
                         </div>
                         <small className="text-muted" style={{ fontSize: '0.7rem' }}>
-                            {mode === 'twopage' 
-                                ? `${toArabicIndic(Math.floor(currentIndex / 2) + 1)} من ${toArabicIndic(pagePairs.length)}` 
+                            {mode === 'twopage'
+                                ? `${toArabicIndic(Math.floor(currentIndex / 2) + 1)} من ${toArabicIndic(pagePairs.length)}`
                                 : `${toArabicIndic(currentIndex + 1)} من ${toArabicIndic(pages.length)}`
                             }
                         </small>
                     </div>
-                    <div className="d-flex gap-1">
+                    <div className="d-flex align-items-center gap-2">
+                        <VoiceRecitationButton
+                            idPrefix="regular-review"
+                            phase={voice.phase}
+                            onStart={voice.start}
+                            onStop={voice.stop}
+                        />
                         {mode !== 'twopage' && (
                             <button
                                 className="btn btn-sm p-1 d-flex align-items-center justify-content-center me-2"
@@ -487,9 +581,15 @@ const RegularReview = ({ onBack, showToast }) => {
                 )}
 
                 {showSettings && (
-                    <div className="card bg-dark border-secondary mb-3 fade-in">
+                    <div
+                        className="card bg-dark border-warning fade-in position-absolute start-0 end-0 mx-auto z-3 shadow-lg"
+                        style={{ maxWidth: '780px', width: 'calc(100% - 1.5rem)', top: '56px', zIndex: 105 }}
+                    >
                         <div className="card-body p-3">
-                            <h6 className="text-gold mb-2"><i className="bi bi-display me-1"></i> إعدادات العرض</h6>
+                            <div className="d-flex justify-content-between align-items-center mb-2">
+                                <h6 className="text-gold mb-0"><i className="bi bi-display me-1"></i> إعدادات العرض</h6>
+                                <button type="button" className="btn-close btn-close-white btn-sm" aria-label="إغلاق" onClick={() => setShowSettings(false)}></button>
+                            </div>
                             <div className="row g-3">
                                 <div className="col-12 col-md-6">
                                     <label className="form-label text-muted small mb-1">نمط المراجعة</label>
@@ -498,20 +598,16 @@ const RegularReview = ({ onBack, showToast }) => {
                                             onClick={() => changeMode('flip')}>
                                             <i className="bi bi-book me-1"></i> تقليب
                                         </button>
-                                        <button className={`btn btn-sm flex-grow-1 ${mode === 'scroll' ? 'btn-warning' : 'btn-outline-secondary'}`}
-                                            onClick={() => changeMode('scroll')}>
-                                            <i className="bi bi-arrow-down me-1"></i> تمرير
-                                        </button>
                                         <button className={`btn btn-sm flex-grow-1 ${mode === 'twopage' ? 'btn-warning' : 'btn-outline-secondary'}`}
                                             onClick={() => changeMode('twopage')}>
                                             <i className="bi bi-book me-1"></i> صفحتين بجانب بعض
                                         </button>
                                     </div>
                                 </div>
-                                
+
                                 <div className="col-12 col-md-6">
                                     <label className="form-label text-muted small mb-1">نوع الخط</label>
-                                    <select 
+                                    <select
                                         className="form-select form-select-sm bg-dark text-white border-secondary"
                                         value={selectedFont}
                                         onChange={handleFontChange}
@@ -522,6 +618,19 @@ const RegularReview = ({ onBack, showToast }) => {
                                             </option>
                                         ))}
                                     </select>
+                                </div>
+                                <div className="col-12">
+                                    <label className="form-label text-muted small mb-1">لون الصفحة</label>
+                                    <div className="d-flex gap-2">
+                                        <button className={`btn btn-sm flex-grow-1 ${pageThemeMode === 'night' ? 'btn-warning' : 'btn-outline-secondary'}`}
+                                            onClick={() => handlePageThemeChange('night')}>
+                                            <i className="bi bi-moon-stars me-1"></i> ليلي (داكن)
+                                        </button>
+                                        <button className={`btn btn-sm flex-grow-1 ${pageThemeMode === 'day' ? 'btn-warning' : 'btn-outline-secondary'}`}
+                                            onClick={() => handlePageThemeChange('day')}>
+                                            <i className="bi bi-brightness-high me-1"></i> نهاري (ورق المصحف)
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -538,13 +647,40 @@ const RegularReview = ({ onBack, showToast }) => {
                     </div>
                 </div>
 
+                {/* Voice Recitation Controls */}
+                <div className={mode === 'twopage' ? 'px-3' : ''}>
+                    <VoiceRecitationBar
+                        idPrefix="regular-review"
+                        phase={voice.phase}
+                        tier={voice.tier}
+                        progress={voice.progress}
+                        micLevel={voice.micLevel}
+                        isSpeaking={voice.isSpeaking}
+                        error={voice.error}
+                        targetLabel={voice.selectedTarget?.label || ''}
+                        targets={voice.targets}
+                        selectedTargetId={voice.selectedTargetId}
+                        confirmedCount={voice.confirmedCount}
+                        countsByClass={voice.countsByClass}
+                        fluency={voice.fluency}
+                        lastReport={voice.lastReport}
+                        suggestion={voice.suggestion}
+                        canSelectTarget={voice.targets.length > 1}
+                        onSelectTarget={voice.selectTarget}
+                        onPrepare={voice.prepare}
+                        onStart={voice.start}
+                        onStop={voice.stop}
+                        onDismissLatestMistake={voice.dismissLatestMistake}
+                    />
+                </div>
+
                 {/* UNIFIED REVIEW ENGINE */}
                 <div className={`flex-grow-1 position-relative ${mode === 'twopage' ? 'twopage-engine-area' : ''}`} style={{ minHeight: 0, height: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                     <ReviewEngine
                         ref={engineRef}
                         pages={mode === 'twopage' ? pagePairs : pages}
                         initialIndex={mode === 'twopage' ? Math.floor(currentIndex / 2) : currentIndex}
-                        viewMode={mode === 'scroll' ? 'vertical' : 'horizontal'}
+                        viewMode="horizontal"
                         onIndexChange={(idx) => {
                             if (mode === 'twopage') {
                                 setCurrentIndex(idx * 2)

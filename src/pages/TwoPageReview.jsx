@@ -1,16 +1,22 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
-import { StorageService } from '../../services/storage'
-import { SRSService } from '../../services/srs'
-import { THEMES_DATA } from '../../data/themes'
-import WordRenderer from '../ui/WordRenderer'
-import SurahDivider from '../ui/SurahDivider'
-import BlurredChunk from '../ui/BlurredChunk'
-import Bismillah from '../ui/Bismillah'
-import { toArabicIndic } from '../../utils/javascUtil/arabicUtils'
-import BackButton from '../ui/BackButton'
-import TutorialOverlay from '../ui/TutorialOverlay'
-import ReviewEngine from './engine/ReviewEngine'
-import RatingButtons from '../ui/RatingButtons'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { StorageService } from '../services/storage'
+import { SRSService } from '../services/srs'
+import { THEMES_DATA } from '../data/themes'
+import WordRenderer from '../components/ui/WordRenderer'
+import SurahDivider from '../components/ui/SurahDivider'
+import BlurredChunk from '../components/ui/BlurredChunk'
+import Bismillah from '../components/ui/Bismillah'
+import { toArabicIndic } from '../core/arabicUtils'
+import BackButton from '../components/ui/BackButton'
+import TutorialOverlay from '../components/ui/TutorialOverlay'
+import ReviewEngine from '../components/game/engine/ReviewEngine'
+import RatingButtons from '../components/ui/RatingButtons'
+import VoiceRecitationBar from '../components/ui/VoiceRecitationBar'
+import { useVoiceRecitation } from '../regions/useVoiceRecitation'
+import { buildTilawaTargets } from '../services/tilawaWordMap'
+import { calibrateVoiceWeights } from '../services/tilawaMistakes'
+import { recordRatingHistory } from '../services/statsService'
+import { isStandardMushafPage } from '../core/mushafLayout'
 
 const TwoPageReview = ({ onBack, showToast }) => {
     const [pages, setPages] = useState([])
@@ -129,8 +135,8 @@ const TwoPageReview = ({ onBack, showToast }) => {
     const [showTutorial, setShowTutorial] = useState(false)
     const [tutorialSteps] = useState([
         {
-            title: "عرض صفحتين بجانب بعض 📖",
-            description: "راجع وردك بعرض مزدوج يحاكي المصحف الورقي (الصفحة الأولى على اليمين والتالية على اليسار).",
+            title: "التنقل في المصحف المفتوح",
+            description: "اسحب يميناً أو يساراً للتقليب بين أزواج الصفحات، واستخدم زر «تسميع» أو الضغط على الكلمات لتدوين ملاحظاتك قبل تقييم الصفحتين معاً.",
             icon: "bi-book"
         }
     ])
@@ -172,6 +178,16 @@ const TwoPageReview = ({ onBack, showToast }) => {
 
     // Rating
     const handleRating = (pageId, rating) => {
+        if (voice.lastReport || voice.suggestion) {
+            calibrateVoiceWeights({ suggestion: voice.suggestion, report: voice.lastReport, userGrade: rating })
+        }
+        const ratedPage = pages.find(p => p.id === pageId)
+        recordRatingHistory({
+            pageId,
+            surahName: ratedPage?.surahName || '',
+            pageNumber: ratedPage?.pageNumber || null,
+            rating,
+        })
         setReviewedCount(prev => prev + 1)
         setScrollRatings(prev => ({ ...prev, [pageId]: rating }))
 
@@ -203,6 +219,40 @@ const TwoPageReview = ({ onBack, showToast }) => {
         localStorage.setItem('regularReviewFont', font)
     }
 
+    const currentPair = pagePairs[currentIndex] || null
+
+    const activeVoiceChunks = useMemo(() => {
+        if (!currentPair) return []
+        const activePages = [currentPair.right, currentPair.left].filter(Boolean)
+        const out = []
+        for (const p of activePages) {
+            const pageChunks = p.chunks || [{ ...p, isMemorized: true }]
+            for (const c of pageChunks) {
+                if (c.isMemorized !== false && Array.isArray(c.ayahs) && c.ayahs.length > 0) {
+                    out.push({
+                        chunkId: c.id,
+                        surahId: c.surahId,
+                        surahName: c.surahName,
+                        ayahs: c.ayahs,
+                    })
+                }
+            }
+        }
+        return out
+    }, [currentPair])
+
+    const voiceTargets = useMemo(() => buildTilawaTargets(activeVoiceChunks), [activeVoiceChunks])
+    const voiceReviewKey = useMemo(
+        () => `twopage:${activeVoiceChunks.map(c => c.chunkId).join('|')}`,
+        [activeVoiceChunks]
+    )
+
+    const voice = useVoiceRecitation({
+        reviewKey: voiceReviewKey,
+        targets: voiceTargets,
+        enabled: pages.length > 0 && pagePairs.length > 0,
+    })
+
     if (pages.length === 0 || pagePairs.length === 0) {
         return (
             <div className="d-flex justify-content-center align-items-center" style={{ minHeight: '50vh' }}>
@@ -215,8 +265,6 @@ const TwoPageReview = ({ onBack, showToast }) => {
     const actualFontFamily = currentFontObj.family || currentFontObj.id
     const actualFontWeight = 400
     const actualFontStyle = 'normal'
-
-    const currentPair = pagePairs[currentIndex]
 
     // Simplified Quran Page Rendering (supports composite pages)
     const renderQuranPage = (page) => {
@@ -256,7 +304,24 @@ const TwoPageReview = ({ onBack, showToast }) => {
                                 {chunk.isMemorized ? (
                                     <div className="memorized-chunk-wrapper">
                                         <div className="quran-text text-center" style={{ lineHeight: '2.3', fontSize: '1.2rem', fontFamily: actualFontFamily, fontWeight: actualFontWeight, fontStyle: actualFontStyle }}>
-                                            <WordRenderer ayahs={chunk.ayahs} pageId={chunk.id} surahId={chunk.surahId} fontFamily={actualFontFamily} fontWeight={actualFontWeight} fontStyle={actualFontStyle} onJumpToPageNumber={handleJumpToPageNumber} />
+                                            <WordRenderer
+                                                ayahs={chunk.ayahs}
+                                                pageId={chunk.id}
+                                                pageNumber={page.pageNumber}
+                                                surahId={chunk.surahId}
+                                                fontFamily={actualFontFamily}
+                                                fontWeight={actualFontWeight}
+                                                fontStyle={actualFontStyle}
+                                                onJumpToPageNumber={handleJumpToPageNumber}
+                                                standardMushaf={isStandardMushafPage({ pageNumber: page.pageNumber, isComposite: page.isComposite, chunks })}
+                                                voice={voice.selectedTarget?.chunkId === chunk.id ? {
+                                                    idPrefix: 'twopage-review',
+                                                    cursorKey: voice.currentKey,
+                                                    marksByKey: voice.marksByKey,
+                                                    recallMarksByKey: voice.recallMarksByKey,
+                                                    wordIdToKey: voice.wordIdToKey,
+                                                } : null}
+                                            />
                                         </div>
                                     </div>
                                 ) : (
@@ -375,6 +440,30 @@ const TwoPageReview = ({ onBack, showToast }) => {
                         }}></div>
                     </div>
                 </div>
+
+                {/* Voice Recitation Controls */}
+                <VoiceRecitationBar
+                    idPrefix="twopage-review"
+                    phase={voice.phase}
+                    tier={voice.tier}
+                    progress={voice.progress}
+                    micLevel={voice.micLevel}
+                    isSpeaking={voice.isSpeaking}
+                    error={voice.error}
+                    targetLabel={voice.selectedTarget?.label || ''}
+                    targets={voice.targets}
+                    selectedTargetId={voice.selectedTargetId}
+                    confirmedCount={voice.confirmedCount}
+                    countsByClass={voice.countsByClass}
+                    fluency={voice.fluency}
+                    lastReport={voice.lastReport}
+                    suggestion={voice.suggestion}
+                    canSelectTarget={voice.targets.length > 1}
+                    onSelectTarget={voice.selectTarget}
+                    onPrepare={voice.prepare}
+                    onStart={voice.start}
+                    onStop={voice.stop}
+                />
 
                 {/* REVIEW ENGINE */}
                 <div className="flex-grow-1 position-relative" style={{ height: 'calc(100vh - 160px)', overflow: 'hidden' }}>

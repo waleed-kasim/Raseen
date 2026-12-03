@@ -8,17 +8,19 @@
 
 ---
 
-## روابط التحميل المباشر
+## روابط الوصول والتحميل المباشر
 
-يسرنا توفير نسخ التشغيل الجاهزة للتحميل المباشر للتطبيق دون الحاجة لخطوات بناء معقدة (الروابط الرسمية للتحميل متوفرة في القسم الإنجليزي أدناه)
+يمكن استخدام تطبيق رصين مباشرة عبر الويب أو تحميل نسخ التشغيل المستقلة:
 
+- **تطبيق الويب المباشر (Web App):** [https://quranraseen.online](https://quranraseen.online)
 - نسخة أجهزة الكمبيوتر: لتشغيل التطبيق كبرنامج مستقل على نظام ويندوز (يمكن تحميل ملف التثبيت المباشر للكمبيوتر من روابط التحميل أدناه)
 - نسخة الهواتف الذكية: لتشغيل التطبيق على الهاتف المحمول (يمكن تحميل ملف التثبيت المباشر للأندرويد وتثبيته فوراً من روابط التحميل أدناه)
 
-## Direct Download Links
+## Direct Access & Download Links
 
-We are pleased to provide pre-built binaries for direct installation:
+Use Raseen directly on the web or download pre-built binaries for offline installation:
 
+- **Live Web App:** [https://quranraseen.online](https://quranraseen.online)
 - **Desktop Version (Windows):** Download the standalone installer package (`.exe`) to run the application natively on your computer: [Download Windows Installer](https://github.com/waleed-kasim/Tathbeet/releases)
 - **Mobile Version (Android):** Download the mobile installer package (`.apk`) and load it directly onto your smartphone: [Download Android APK](https://github.com/waleed-kasim/Tathbeet/releases)
 
@@ -269,6 +271,44 @@ npm run android:full-build
 ```
 
   _(Builds web assets, synchronizes with the Android project, and compiles a debug APK)_
+
+---
+
+## الشكر والاعتماد البرمجي (Credits & Attribution)
+
+يعتمد رصين في ميزة **التسميع الصوتي الأوفلاين واكتشاف الأخطاء** على الدمج المباشر لمحرك التلاوة مفتوح المصدر:
+
+- **المشروع**: **Tilawa** (`@tilawa/core` v`2.0.1`)
+- **المؤلف / صاحب المشروع**: **`yazinsai`** — [github.com/yazinsai/tilawa](https://github.com/yazinsai/tilawa)
+- **الترخيص**: رخصة **MIT** لمكتبة `@tilawa/core`، ورخصة **CC BY 4.0** لنماذج الذكاء الاصطناعي الصوتية (`tilawa-v2-full` / `tilawa-v2-lite`) عبر **`onnxruntime-web`**.
+
+> **طبيعة العلاقة البرمجية**: هذا المشروع هو **تكامل (Integration)** لمحرك `@tilawa/core` كحزمة اعتماد رسمية (npm dependency) تعمل في الخلفية بدون واجهة، وليس تفرّعاً (Fork) من مستودع Tilawa. تم بناء طبقة الربط، وخوارزميات التقييم، والواجهة، وتخطيط المصحف بالكامل داخل رصين.
+
+### أبرز تحديثات نسخة `0.0.4` (Release Notes)
+
+1. **التسميع الصوتي الأوفلاين (`@tilawa/core` v2.0.1 + `onnxruntime-web` 1.30.0)**:
+   - تتبّع فوري للكلمات بدون إنترنت مع تشغيل كسول عند الطلب (لا يُحمّل النموذج إلا عند ضغط زر التسميع)، وتصنيف التوقف والتردد (`classifyRecallPauseLevel`)، ومعايرة الأوزان (`calibrateVoiceWeights`)، واقتراح تقييم المراجعة الذكية (`SRS`).
+   - اكتشاف ذكي لموضع القراءة (دعم البدء من الصفحة الثانية، والبدء المباشر من أول كلمة مخفية في المنتصف، وكشف كلمات الاكتشاف الأولى `discoveryPrefixKeys`).
+   - زر **«رفض أحدث خطأ»** لإلغاء آخر خطأ مسجل فوراً، ومنع الأخطاء المتأخرة على المناطق المتجاوَزة، وعدم إيقاف التلاوة إلا بزر المستخدم.
+2. **صفحة الإحصائيات الأسبوعية وخريطة الصفحات (`StatsPage.jsx` + `statsService.js`)**:
+   - تتبّع عدد الصفحات المراجَعة يومياً، وتجميع الأخطاء الأسبوعية المتكررة، وخريطة حرارية لمستوى إتقان الصفحات.
+3. **تخطيط المصحف القياسي ذو 15 سطراً، والافتتاح الدائري، والوضع النهاري**:
+   - تخطيط محسوب مسبقاً بالمتصفح الفعلي لـ `551` صفحة قياسية على الخطوط الثلاثة (`Amiri Quran`, `Scheherazade New`, `Hafs`) بنسبة **0 حالات overflow أو التفاف** عبر `24,795` سطراً، مع مدّ كشيدة متناسق وتحجيم متجهي (`MushafScaledFrame.jsx`).
+   - تصميم دائري لصفحتي الافتتاح (1 و2) مع البسملة داخل الدائرة، وإضافة الوضع النهاري (ورق المصحف)، وعزل وضع الصفحتين برقم الصفحة.
+4. **هيدر مراجعة موحّد واستضافة الويب الرسمية**:
+   - دمج زر التسميع داخل الهيدر الرئيسي، ونشر نسخة الويب على **`https://quranraseen.online`** عبر GitHub Pages وGitHub Actions.
+
+---
+
+## Credits & Attribution
+
+Raseen's offline voice recitation and mistake-detection feature is powered by integrating the open-source recitation engine:
+
+- **Project**: **Tilawa** (`@tilawa/core` v`2.0.1`)
+- **Author**: **`yazinsai`** — [github.com/yazinsai/tilawa](https://github.com/yazinsai/tilawa)
+- **Licenses**: **MIT** for `@tilawa/core`, **CC BY 4.0** for the v2 ONNX acoustic models (`tilawa-v2-full` / `tilawa-v2-lite`), running locally on-device via **`onnxruntime-web`**.
+
+> **Integration vs. Fork**: Raseen is **not** a fork of Tilawa; it consumes `@tilawa/core` as a headless npm dependency integrated into Raseen's own 5-tier architecture, SRS scheduler, statistics engine, and Mushaf layout renderer.
 
 ---
 

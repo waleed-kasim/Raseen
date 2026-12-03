@@ -1,17 +1,17 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
-import BackButton from '../ui/BackButton'
-import TutorialOverlay from '../ui/TutorialOverlay'
-import { StorageService } from '../../services/storage'
-import mutashabihatPhrases from '../../data/mutashabihat_phrases.json'
-import mutashabihatVerses from '../../data/mutashabihat_verses.json'
+import BackButton from '../components/ui/BackButton'
+import TutorialOverlay from '../components/ui/TutorialOverlay'
+import { StorageService } from '../services/storage'
+import mutashabihatPhrases from '../data/mutashabihat_phrases.json'
+import mutashabihatVerses from '../data/mutashabihat_verses.json'
 import { 
     calculateJaccardSimilarity, 
     calculateCosineSimilarity, 
     calculateCCI, 
     getLCSIndices 
-} from '../../utils/similarity'
-import { MUTASHABIHAT_DATA } from '../../data/mutashabihat'
-import ReviewEngine from '../game/engine/ReviewEngine'
+} from '../core/similarity'
+import { MUTASHABIHAT_DATA } from '../data/mutashabihat'
+import ReviewEngine from '../components/game/engine/ReviewEngine'
 
 const SAT_COLORS = ['#0dcaf0', '#ffc107', '#fd7e14', '#adb5bd']
 

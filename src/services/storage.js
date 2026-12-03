@@ -3,6 +3,7 @@
  * Loads Quran pages from JSON file automatically
  */
 import { annotationService } from './annotations'
+import { SRSService } from './srs'
 
 // Surahs data - 114 Surahs
 const SURAHS_DATA = [
@@ -307,6 +308,7 @@ export const StorageService = {
 
     async init() {
         await this.loadFromJSON()
+        await this.syncUnratedMemorizedPages()
     },
 
     getSurahs() {
@@ -321,7 +323,64 @@ export const StorageService = {
         return isLoaded
     },
 
-    // --- Memorized Pages Management ---
+    // --- Memorized Pages & Ratings Management ---
+
+    getMemorizedCount() {
+        return memorizedPageIds.size
+    },
+
+    /**
+     * عداد عدد الصفحات المقيمة جودة حفظها من بين الصفحات المحفوظة
+     */
+    async getRatedCount() {
+        try {
+            const allSRS = await annotationService.getAllSRS()
+            let count = 0
+            memorizedPageIds.forEach(id => {
+                if (allSRS[id] && allSRS[id].easeFactor !== undefined) {
+                    count++
+                }
+            })
+            return count
+        } catch (e) {
+            console.error('Failed to get rated count', e)
+            return 0
+        }
+    },
+
+    /**
+     * معالجة مزامنة البيانات بين النسخ وعند الإقلاع:
+     * إذا كان هناك اختلاف بين عداد المحفوظات وعداد المقيمات،
+     * تقوم هذه الدالة بإسناد التقييم الافتراضي (بداية الجيد جداً = 2.2) لجميع الصفحات غير المقيمة.
+     */
+    async syncUnratedMemorizedPages() {
+        try {
+            const memorizedCount = this.getMemorizedCount()
+            if (memorizedCount === 0) return
+
+            const allSRS = await annotationService.getAllSRS()
+            const unratedIds = []
+            memorizedPageIds.forEach(id => {
+                if (!allSRS[id] || allSRS[id].easeFactor === undefined) {
+                    unratedIds.push(id)
+                }
+            })
+
+            const ratedCount = memorizedCount - unratedIds.length
+
+            if (unratedIds.length > 0) {
+                console.log(`🔄 [Data Sync] تفاوت بالعدادات: المحفوظة (${memorizedCount}) مقابل المقيمة (${ratedCount}). جاري معالجة ${unratedIds.length} صفحة غير مقيمة...`)
+                for (const id of unratedIds) {
+                    const defaultData = SRSService.getDefaultSRS(id)
+                    await annotationService.saveSRSData(id, defaultData)
+                }
+                SRSService.invalidateCache()
+                console.log(`✅ [Data Sync] تم إسناد التقييم الافتراضي (2.2) لكافة الصفحات غير المقيمة، وتطابق العدادان (${memorizedCount}).`)
+            }
+        } catch (e) {
+            console.error('Failed to sync unrated memorized pages:', e)
+        }
+    },
 
     getMemorizedPageIds() {
         return Array.from(memorizedPageIds)
@@ -335,10 +394,15 @@ export const StorageService = {
         let isMemorized = false
         if (memorizedPageIds.has(pageId)) {
             memorizedPageIds.delete(pageId)
+            // حذف سجل التقييم عند إلغاء الحفظ للحفاظ على تطابق العدادين
+            annotationService.deleteSRSData(pageId).catch(e => console.error(e))
+            SRSService.invalidateCache(pageId)
         } else {
             memorizedPageIds.add(pageId)
             isMemorized = true
             this._resetPhysicalPageSRSIfNeeded(pageId)
+            // إسناد التقييم الافتراضي فوراً (بداية الجيد جداً = 2.2)
+            SRSService.initPageSRS(pageId)
         }
         this._saveMemorized()
         return isMemorized
@@ -350,9 +414,16 @@ export const StorageService = {
             memorizedPageIds.add(pageId)
             if (!wasMemorized) {
                 this._resetPhysicalPageSRSIfNeeded(pageId)
+                // إسناد التقييم الافتراضي فوراً (بداية الجيد جداً = 2.2)
+                SRSService.initPageSRS(pageId)
             }
         } else {
             memorizedPageIds.delete(pageId)
+            if (wasMemorized) {
+                // حذف سجل التقييم عند إلغاء الحفظ للحفاظ على تطابق العدادين
+                annotationService.deleteSRSData(pageId).catch(e => console.error(e))
+                SRSService.invalidateCache(pageId)
+            }
         }
         this._saveMemorized()
     },

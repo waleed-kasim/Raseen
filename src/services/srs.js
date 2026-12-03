@@ -1,9 +1,10 @@
 import { StorageService } from './storage'
 import { annotationService } from './annotations'
+import { suggestVoiceRatingForReport } from './tilawaMistakes.js'
 
 export const SRSService = {
     // BSRS Constants
-    INITIAL_EASE: 2.3,
+    INITIAL_EASE: 2.2, // بداية الدرجة الرابعة (الجيد جداً)
     MIN_EASE: 1.3,
     MAX_EASE: 3.0,
     BASE_MAX_INTERVAL: 180, // days
@@ -346,6 +347,9 @@ export const SRSService = {
             await this._applySurahImpact(pageId)
         }
 
+        // إفراغ كاش التقييمات المسواة لأن تقييم الصفحة يؤثر على الجيران وكامل السورة
+        this.invalidateCache()
+
         return nextData
     },
 
@@ -605,5 +609,341 @@ export const SRSService = {
 
     async getAllSRSData() {
         return await annotationService.getAllSRS()
+    },
+
+    // ─── Default SRS & Normalized Rating System ──────────────────────────────
+
+    /**
+     * إرجاع كائن التقييم الافتراضي للصفحة الجديدة:
+     * مساوٍ لبداية الدرجة الرابعة (الجيد جداً) = 2.2
+     */
+    getDefaultSRS(pageId) {
+        return {
+            pageId,
+            easeFactor: 2.2, // بداية الدرجة الرابعة (الجيد جداً)
+            interval: 1,
+            reps: 0,
+            failureCount: 0,
+            history: [],
+            lastReview: null,
+            nextReview: 0
+        }
+    },
+
+    /**
+     * تهيئة تقييم افتراضي لصفحة محفوظة في حال لم تكن مقيمة مسبقاً
+     */
+    async initPageSRS(pageId) {
+        const existing = await annotationService.getSRSData(pageId)
+        if (!existing) {
+            const defaultData = this.getDefaultSRS(pageId)
+            await annotationService.saveSRSData(pageId, defaultData)
+            this.invalidateCache()
+            return defaultData
+        }
+        return existing
+    },
+
+    // In-memory cache for normalized ratings
+    _normalizedCache: new Map(),
+
+    invalidateCache(pageId) {
+        if (pageId) {
+            this._normalizedCache.delete(pageId)
+        } else {
+            this._normalizedCache.clear()
+        }
+    },
+
+    /**
+     * تحويل تقييم الصفحة الفردي من easeFactor [1.3 - 3.0] إلى مقياس [0 - 10]
+     */
+    normalizePageScore(srs) {
+        if (!srs) return 7.0 // افتراضي (بداية الجيد جداً)
+        if (srs.failureCount > 0 && srs.easeFactor <= 1.35) {
+            return 0.0 // حالة فشل صريح أسوأ من الأحمر
+        }
+
+        const ef = Math.max(1.3, Math.min(3.0, srs.easeFactor || 2.2))
+
+        // تحويل خطي متدرج عبر النطاقات:
+        // [1.3 - 1.5] -> [1.0 - 3.0] (ضعيف / أحمر)
+        // [1.5 - 1.8] -> [3.0 - 5.0] (صعب / برتقالي)
+        // [1.8 - 2.2] -> [5.0 - 7.0] (جيد / أصفر)
+        // [2.2 - 2.6] -> [7.0 - 8.5] (جيد جداً / أخضر فاتح) -> عند 2.2 تماماً 7.0
+        // [2.6 - 3.0] -> [8.5 - 10.0] (ممتاز / أخضر غامق إلى أزرق)
+        if (ef < 1.5) {
+            return 1.0 + ((ef - 1.3) / 0.2) * 2.0
+        } else if (ef < 1.8) {
+            return 3.0 + ((ef - 1.5) / 0.3) * 2.0
+        } else if (ef < 2.2) {
+            return 5.0 + ((ef - 1.8) / 0.4) * 2.0
+        } else if (ef < 2.6) {
+            return 7.0 + ((ef - 2.2) / 0.4) * 1.5
+        } else {
+            return 8.5 + ((ef - 2.6) / 0.4) * 1.5
+        }
+    },
+
+    /**
+     * احتساب نورملايز جميع العوامل الأخرى من 0 إلى 10:
+     * - جودة الجيران المباشرين (±1)
+     * - إتقان كامل السورة
+     * - فارق الوقت من آخر تقييم (حسبة كل 3 أيام)
+     * - الاستقرار والمحاصرة وتكرار الفشل
+     */
+    /**
+     * احتساب نورملايز جميع العوامل الأخرى من 0 إلى 10 بنظام نورملايز حسابي دقيق:
+     * - جودة الجيران المباشرين (±1) مسواة من 0 إلى 10
+     * - إتقان كامل السورة مسواة من 0 إلى 10
+     * - فارق الوقت من آخر تقييم (نورملايز 0-10 بحسبة كل 3 أيام)
+     * - الاستقرار والتكرار (نورملايز 0-10 بحسب عدد المراجعات الناجحة)
+     * مع تطبيق استثناء التخطي (Bypass): إذا كانت الصفحة ممتازة فلا يجوز لباقي السورة تنزيلها!
+     */
+    calculateOtherFactorsScore(pageId, allSRS, memorizedSet, allPages, pageScore) {
+        if (!pageId.startsWith('page-')) return 7.0
+        const parts = pageId.split('-')
+        if (parts.length < 3) return 7.0
+        const pageNum = parseInt(parts[1])
+        const surahId = parseInt(parts[2])
+
+        const srs = allSRS[pageId]
+        if (pageScore === undefined) {
+            pageScore = this.normalizePageScore(srs)
+        }
+
+        // تحديد ما إذا كانت الصفحة ذات أداء متميز فردي (درجة جيد جداً مرتفعة أو ممتاز)
+        const isExcellentPage = pageScore >= 8.5
+
+        // 1. عامل كامل السورة (Surah Mastery) مسوى بالكامل من 0 إلى 10
+        const surahChunks = allPages.filter(p => p.surahId === surahId && memorizedSet.has(p.id))
+        let rawSurahAvg = pageScore
+        if (surahChunks.length > 0) {
+            let surahTotal = 0
+            surahChunks.forEach(c => {
+                surahTotal += this.normalizePageScore(allSRS[c.id])
+            })
+            rawSurahAvg = surahTotal / surahChunks.length
+        }
+
+        // 🌟 استثناء وتخطي: إذا كانت الصفحة ممتازة، لا تنزلها باقي صفحات السورة أبداً
+        const surahAvg = isExcellentPage ? Math.max(rawSurahAvg, pageScore) : rawSurahAvg
+
+        // 2. عامل الجيران المباشرين (±1) مسوى بالكامل من 0 إلى 10
+        const neighborChunks = allPages.filter(p => 
+            (p.pageNumber === pageNum - 1 || p.pageNumber === pageNum + 1) && 
+            memorizedSet.has(p.id)
+        )
+        let rawNeighborAvg = surahAvg
+        if (neighborChunks.length > 0) {
+            let neighborTotal = 0
+            neighborChunks.forEach(c => {
+                neighborTotal += this.normalizePageScore(allSRS[c.id])
+            })
+            rawNeighborAvg = neighborTotal / neighborChunks.length
+        }
+
+        // 🌟 استثناء وتخطي: إذا كانت الصفحة ممتازة وغير محاصرة، لا ينزلها ضعف الجيران
+        const neighborAvg = (isExcellentPage && !srs?.isBesieged) 
+            ? Math.max(rawNeighborAvg, pageScore) 
+            : rawNeighborAvg
+
+        // 3. عامل فارق الوقت من آخر تقييم (نورملايز حسابي دقيق 0 - 10 بحسبة كل 3 أيام)
+        let timeScore = 7.0 // افتراضي لصفحة مضافة جديدة لم تراجع بعد
+        if (srs && srs.lastReview) {
+            const elapsedMs = Date.now() - srs.lastReview
+            const elapsedDays = Math.max(0, elapsedMs / (1000 * 60 * 60 * 24))
+            const threeDayBlocks = Math.floor(elapsedDays / 3) // حساب كل 3 أيام
+            // مراجعة اليوم أو حديثة (< 3 أيام) = 10 كاملة! وكل 3 أيام تأخير تخصم 0.5
+            timeScore = Math.max(0.0, 10.0 - (threeDayBlocks * 0.5))
+        }
+
+        // 4. عامل الاستقرار والتكرار (نورملايز حسابي دقيق 0 - 10)
+        let stabilityScore = 7.0
+        const reps = srs?.reps || 0
+        const failureCount = srs?.failureCount || 0
+
+        // تدرج الاستقرار بنورملايز تصاعدي: reps=0 -> 7, reps=1 -> 8, reps=2 -> 9, reps>=3 -> 10
+        stabilityScore = Math.min(10.0, 7.0 + reps * 1.0)
+
+        // خصم المحاصرة والفشل
+        if (srs?.isBesieged) {
+            stabilityScore = Math.max(0.0, stabilityScore - 2.5)
+        }
+        if (failureCount > 0) {
+            stabilityScore = Math.max(0.0, stabilityScore - Math.min(3.0, failureCount * 1.0))
+        }
+
+        // تجميع العوامل الأخرى بنسب متوازنة (كلها مسواة مسبقاً 0 - 10)
+        const otherScore = (0.35 * neighborAvg) + 
+                           (0.35 * surahAvg) + 
+                           (0.15 * timeScore) + 
+                           (0.15 * stabilityScore)
+
+        return Math.max(0, Math.min(10, otherScore))
+    },
+
+    /**
+     * احتساب التقييم المركب النهائي:
+     * (نورملايز تقييم حفظ الصفحة + نورملايز جميع العوامل الأخرى) / 2
+     */
+    calculateCompositeScore(pageId, allSRS, memorizedSet, allPages) {
+        const srs = allSRS[pageId]
+        const pageScore = this.normalizePageScore(srs)
+        const otherScore = this.calculateOtherFactorsScore(pageId, allSRS, memorizedSet, allPages, pageScore)
+        
+        let composite = (pageScore + otherScore) / 2
+
+        // ─── عوامل الاستثناء والتخطي ───
+
+        // 1. استثناء التميز والإتقان:
+        // الصفحة الممتازة (>= 8.5) تنطلق نحو 9 و 10 بحرية
+        if (pageScore >= 9.5) {
+            // إتقان ممتاز كامل: إذا كانت مراجعة حديثاً ومستقرة تتوج بالـ 10 والأزرق النيوني!
+            const elapsedDays = srs?.lastReview ? (Date.now() - srs.lastReview) / 86400000 : 0
+            if (srs?.lastReview && elapsedDays < 6 && !srs?.isBesieged && (srs?.failureCount || 0) === 0) {
+                composite = 10.0
+            } else {
+                composite = Math.max(9.0, composite)
+            }
+        } else if (pageScore >= 8.5) {
+            // ممتاز درجة 5: لا تحبس دون 9 بسبب باقي السورة
+            composite = Math.max(8.6, composite)
+        }
+
+        // 2. استثناء الفشل الصريح:
+        if (pageScore === 0 && (srs?.failureCount || 0) >= 2) {
+            composite = 0.0
+        }
+
+        const displayScore = Math.max(0, Math.min(10, Math.round(composite)))
+        return {
+            pageScore,
+            otherScore,
+            composite,
+            displayScore
+        }
+    },
+
+    /**
+     * مصفوفة الألوان والأنماط البصرية المقترنة بالتقييم (0 - 10)
+     */
+    getScoreVisuals(displayScore) {
+        const score = Math.max(0, Math.min(10, Math.round(displayScore)))
+
+        // تقييم 0: سكني / فحمي داكن مائل للسواد (أسوأ من الأحمر)
+        if (score === 0) {
+            return {
+                score: 0,
+                background: 'linear-gradient(135deg, #262626 0%, #171717 100%)',
+                border: '1px solid #404040',
+                color: '#a3a3a3',
+                boxShadow: '0 2px 8px rgba(0, 0, 0, 0.5)',
+                badgeBg: '#171717',
+                badgeText: '#a3a3a3',
+                badgeBorder: '#404040',
+                isNeon: false,
+                isZero: true,
+                label: 'مفقود / ضعيف جداً'
+            }
+        }
+
+        // تقييم 10: أزرق فاتح بريميوم مع لمعة وتوهج نيون خفيف حوله
+        if (score === 10) {
+            return {
+                score: 10,
+                background: 'linear-gradient(135deg, #38bdf8 0%, #0284c7 100%)',
+                border: '1px solid #7dd3fc',
+                color: '#ffffff',
+                boxShadow: '0 0 14px rgba(56, 189, 248, 0.75), 0 0 28px rgba(14, 165, 233, 0.4)',
+                badgeBg: '#0369a1',
+                badgeText: '#ffffff',
+                badgeBorder: '#bae6fd',
+                isNeon: true,
+                isZero: false,
+                label: 'إتقان تام بريميوم'
+            }
+        }
+
+        // درجات 1 إلى 9: ألوان متوزعة بسلاسة بين الأحمر والأصفر والأخضر
+        const hueMap = {
+            1: 0,   // أحمر
+            2: 16,  // أحمر برتقالي
+            3: 32,  // برتقالي
+            4: 45,  // كهرماني / برتقالي مصفر
+            5: 58,  // أصفر ذهبي
+            6: 78,  // ليموني
+            7: 98,  // أخضر فاتح (بداية الجيد جداً - التقييم الافتراضي)
+            8: 118, // أخضر نضر
+            9: 138  // أخضر زمردي
+        }
+
+        const hue = hueMap[score] !== undefined ? hueMap[score] : Math.round(((score - 1) / 8) * 135)
+        const sat = score <= 3 ? 80 : (score <= 6 ? 82 : 72)
+        const light1 = score <= 3 ? 46 : (score <= 6 ? 44 : 38)
+        const light2 = light1 - 8
+
+        return {
+            score,
+            background: `linear-gradient(135deg, hsl(${hue}, ${sat}%, ${light1}%) 0%, hsl(${hue}, ${sat}%, ${light2}%) 100%)`,
+            border: `1px solid hsl(${hue}, ${sat}%, ${light1 + 10}%)`,
+            color: '#ffffff',
+            boxShadow: `0 4px 12px hsla(${hue}, ${sat}%, ${light1}%, 0.35)`,
+            badgeBg: `hsl(${hue}, ${sat}%, ${Math.max(18, light1 - 16)}%)`,
+            badgeText: '#ffffff',
+            badgeBorder: `hsl(${hue}, ${sat}%, ${light1 + 14}%)`,
+            isNeon: false,
+            isZero: false
+        }
+    },
+
+    /**
+     * جلب كافة التقييمات المسواة مع الكاش لضمان أعلى أداء
+     */
+    async getAllNormalizedRatings() {
+        const allSRS = await this.getAllSRSData()
+        const memorizedIds = StorageService.getMemorizedPageIds()
+        const memorizedSet = new Set(memorizedIds)
+        const allPages = StorageService.getSortedPages()
+        const result = {}
+
+        for (const pageId of memorizedIds) {
+            if (!this._normalizedCache.has(pageId)) {
+                const composite = this.calculateCompositeScore(pageId, allSRS, memorizedSet, allPages)
+                const visuals = this.getScoreVisuals(composite.displayScore)
+                this._normalizedCache.set(pageId, { ...composite, ...visuals })
+            }
+            result[pageId] = this._normalizedCache.get(pageId)
+        }
+        return result
+    },
+
+    /**
+     * Read-only voice recitation grade suggestion for a single chunkId.
+     * Never mutates storage or schedules.
+     * @param {{ report?: object | null, chunkId?: string }} params
+     */
+    suggestVoiceRating({ report, chunkId } = {}) {
+        return suggestVoiceRatingForReport({ report, chunkId })
+    },
+
+    /**
+     * Read-only lowest non-null voice grade suggestion across a group of chunks.
+     * @param {{ reportsByTarget?: Record<string, object>, chunkIds?: string[] }} params
+     */
+    suggestGroupVoiceRating({ reportsByTarget = {}, chunkIds = [] } = {}) {
+        const reports = Object.values(reportsByTarget || {})
+        let best = null
+        for (const chunkId of chunkIds) {
+            for (const report of reports) {
+                const candidate = suggestVoiceRatingForReport({ report, chunkId })
+                if (!candidate) continue
+                if (!best || candidate.suggestedGrade < best.suggestedGrade) {
+                    best = candidate
+                }
+            }
+        }
+        return best
     }
 }
+

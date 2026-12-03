@@ -1,0 +1,271 @@
+/* Scoped T4 Statistics & Heatmap Page */
+
+.stats-page {
+  max-width: 960px;
+  margin: 0 auto;
+  color: #f4f1ea;
+}
+
+.stats-page__kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.stats-page__kpi-card {
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  background: rgba(18, 22, 31, 0.9);
+  border: 1px solid rgba(212, 175, 55, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.stats-page__kpi-label {
+  font-size: 0.76rem;
+  color: #9ca3af;
+}
+
+.stats-page__kpi-value {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: #f7d97e;
+}
+
+.stats-page__section {
+  padding: 1rem;
+  border-radius: 12px;
+  background: rgba(18, 22, 31, 0.9);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  margin-bottom: 1.25rem;
+}
+
+.stats-page__section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #f7d97e;
+  margin-bottom: 0.85rem;
+}
+
+.stats-page__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.72rem;
+  color: #d1d5db;
+}
+
+.stats-page__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.stats-page__legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.stats-page__heatmap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: 0.4rem;
+}
+
+.stats-page__heat-cell {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0.25rem;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f9fafb;
+}
+
+.stats-page__heat-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 0;
+  transition: height 0.35s ease;
+}
+
+.stats-page__heat-page,
+.stats-page__heat-score {
+  position: relative;
+  z-index: 1;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+.stats-page__heat-cell--weak {
+  background: rgba(239, 68, 68, 0.75);
+}
+
+.stats-page__heat-cell--medium {
+  background: rgba(245, 158, 11, 0.75);
+}
+
+.stats-page__heat-cell--good {
+  background: rgba(59, 130, 246, 0.75);
+}
+
+.stats-page__heat-cell--mastered {
+  background: rgba(16, 185, 129, 0.78);
+}
+
+.stats-page__heat-score {
+  font-size: 0.62rem;
+  font-weight: 500;
+  opacity: 0.88;
+}
+
+.stats-page__mistakes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 0.65rem;
+}
+
+.stats-page__mistake-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-inline-start-width: 4px;
+}
+
+.stats-page__mistake-card--wrong_word {
+  border-color: rgba(239, 68, 68, 0.35);
+  border-inline-start-color: #ef4444;
+}
+
+.stats-page__mistake-card--omitted_word {
+  border-color: rgba(245, 158, 11, 0.35);
+  border-inline-start-color: #f59e0b;
+}
+
+.stats-page__mistake-card--added_word {
+  border-color: rgba(56, 189, 248, 0.35);
+  border-inline-start-color: #38bdf8;
+}
+
+.stats-page__mistake-card--skipped_passage {
+  border-color: rgba(192, 132, 252, 0.35);
+  border-inline-start-color: #c084fc;
+}
+
+.stats-page__mistake-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.stats-page__mistake-word {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #f7d97e;
+}
+
+.stats-page__mistake-loc {
+  font-size: 0.78rem;
+  color: #9ca3af;
+}
+
+.stats-page__mistake-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.75rem;
+  color: #e5e7eb;
+}
+
+.stats-page__mistake-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.stats-page__mistake-dot--wrong_word { background: #ef4444; }
+.stats-page__mistake-dot--omitted_word { background: #f59e0b; }
+.stats-page__mistake-dot--added_word { background: #38bdf8; }
+.stats-page__mistake-dot--skipped_passage { background: #c084fc; }
+
+.stats-page__mistake-count {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f4f6;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.stats-page__activity-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.45rem;
+  align-items: end;
+  min-height: 82px;
+  padding-top: 0.5rem;
+}
+
+.stats-page__activity-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.stats-page__activity-count {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #e5e7eb;
+  min-height: 1rem;
+}
+
+.stats-page__activity-bar-wrap {
+  width: 100%;
+  max-width: 30px;
+  height: 58px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.stats-page__activity-bar {
+  width: 100%;
+  border-radius: 5px 5px 0 0;
+  transition: height 0.3s ease;
+}
+
+.stats-page__activity-label {
+  font-size: 0.65rem;
+  color: #9ca3af;
+}

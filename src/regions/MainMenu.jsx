@@ -1,8 +1,8 @@
 import { useRef, useState, useEffect } from 'react'
-import { StorageService } from '../../services/storage'
-import NotificationDot from './NotificationDot'
+import { StorageService } from '../services/storage'
+import NotificationDot from '../components/ui/NotificationDot'
 
-function MainMenu({ pagesCount, onStartMode, onShowPages, onSmartReview, onRegularReview, onShowThemes, onShowMutashabihat, lockedModes = {}, onShowContact }) {
+function MainMenu({ pagesCount, onStartMode, onShowPages, onSmartReview, onRegularReview, onShowThemes, onShowMutashabihat, onShowStats, lockedModes = {}, onShowContact }) {
 
     // Track visited states locally to trigger re-renders when changed
     // We use a dummy state to force update if needed, or better, read from storage on mount and updates
@@ -36,6 +36,7 @@ function MainMenu({ pagesCount, onStartMode, onShowPages, onSmartReview, onRegul
         { id: 'themes', icon: 'bi-collection', label: 'المواضيع', action: () => { handleVisit('themes'); onShowThemes() }, isLocked: lockedModes.themes },
         { id: 'linksView', icon: 'bi-eye', label: 'عرض الروابط', action: () => { handleVisit('linksView'); onStartMode('linksView') }, isLocked: lockedModes.linksView },
         { id: 'mutashabihat', icon: 'bi-stars', label: 'المتشابهات', action: () => { handleVisit('mutashabihat'); onShowMutashabihat() }, isLocked: lockedModes.mutashabihat },
+        { id: 'stats', icon: 'bi-bar-chart-line-fill', label: 'الإحصائيات', action: () => { handleVisit('stats'); onShowStats?.() }, isLocked: false },
     ]
 
     // Developer Tools (Only during local development, will NOT be included in production build)

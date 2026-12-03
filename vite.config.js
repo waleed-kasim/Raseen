@@ -1,11 +1,22 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { exec } from 'child_process'
+import { exec, execFileSync } from 'child_process'
+import process from 'node:process'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [
     react(),
+    {
+      name: 'tilawa-asset-guard',
+      buildStart() {
+        if (command === 'build') {
+          execFileSync(process.execPath, ['scripts/sync-tilawa-assets.mjs', '--check'], {
+            stdio: 'inherit'
+          })
+        }
+      }
+    },
     {
       name: 'run-build-plugin',
       configureServer(server) {
@@ -29,4 +40,4 @@ export default defineConfig({
     }
   ],
   base: './',
-})
+}))

@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
-import BackButton from '../ui/BackButton'
-import { THEMES_DATA, SURAH_STRUCTURE } from '../../data/themes'
-import StorageService from '../../services/storage'
-import { numberToArabicIndic } from '../../utils/javascUtil/gameUtils'
-import AyahSeparator from '../ui/AyahSeparator'
-import ReviewEngine from '../game/engine/ReviewEngine'
+import BackButton from '../components/ui/BackButton'
+import { THEMES_DATA, SURAH_STRUCTURE } from '../data/themes'
+import StorageService from '../services/storage'
+import { numberToArabicIndic } from '../core/gameUtils'
+import AyahSeparator from '../components/ui/AyahSeparator'
+import ReviewEngine from '../components/game/engine/ReviewEngine'
 
 function ThemeCard({ theme, selectedFont }) {
     const [verses, setVerses] = useState([])

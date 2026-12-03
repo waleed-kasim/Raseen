@@ -1,0 +1,223 @@
+import './voice-recitation.css';
+
+const ERROR_MESSAGES = {
+  MIC_DENIED: 'تم رفض إذن الميكروفون. يمكنك التسميع اليدوي أو إعادة المحاولة.',
+  MIC_UNAVAILABLE: 'لم يتم العثور على ميكروفون متصل.',
+  INSECURE_CONTEXT: 'التقاط الصوت يتطلب بيئة آمنة (HTTPS أو localhost).',
+  MODEL_OOM_HINT: 'الذاكرة غير كافية لتشغيل محرك التلاوة الصوتي على هذا الجهاز.',
+  INVALID_RANGE: 'نطاق الآيات الحالي غير قابل للمطابقة الصوتية.',
+  TOKEN_COUNT_MISMATCH: 'اختلاف في تقسيم كلمات الآية عن المرجع الصوتي.',
+  MODEL_OR_SESSION_ERROR: 'تعذر تشغيل محرك التلاوة الصوتي.',
+};
+
+const GRADE_LABELS = {
+  1: 'نسيت (1)',
+  2: 'صعب (2)',
+  3: 'جيد (3)',
+  4: 'سهل (4)',
+  5: 'ممتاز (5)',
+};
+
+/**
+ * Compact inline Mic toggle button designed to sit directly inside the page header.
+ */
+export function VoiceRecitationButton({
+  idPrefix,
+  phase = 'idle',
+  compact = false,
+  onStart,
+  onStop,
+}) {
+  const prefix = idPrefix || 'review';
+  const isPreparing = phase === 'preparing' || phase === 'starting' || phase === 'stopping';
+  const isListening = phase === 'listening';
+
+  let actionLabel = compact ? '' : 'تسميع';
+  let actionIcon = 'bi-mic-fill';
+  if (phase === 'preparing' || phase === 'starting') {
+    actionLabel = '';
+    actionIcon = 'bi-hourglass-split';
+  } else if (phase === 'stopping') {
+    actionLabel = '';
+    actionIcon = 'bi-stop-circle';
+  } else if (isListening) {
+    actionLabel = compact ? '' : 'إيقاف';
+    actionIcon = 'bi-stop-circle-fill';
+  }
+
+  return (
+    <button
+      id={`${prefix}-voice-action`}
+      type="button"
+      className={`voice-recitation-bar__action voice-recitation-bar__action--header ${isListening ? 'voice-recitation-bar__action--listening' : ''}`}
+      disabled={isPreparing}
+      onClick={() => (isListening ? onStop?.('user') : onStart?.())}
+      aria-pressed={isListening}
+      aria-label={isListening ? 'إيقاف التسميع الصوتي' : 'بدء التسميع الصوتي'}
+      title={isListening ? 'إيقاف التسميع الصوتي' : 'بدء التسميع الصوتي'}
+    >
+      <i id={`${prefix}-voice-action-icon`} className={`bi ${actionIcon}`} aria-hidden="true"></i>
+      {actionLabel && (
+        <span id={`${prefix}-voice-action-label`} className="voice-recitation-bar__action-label">
+          {actionLabel}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/**
+ * Controlled T2 UI status tray for offline Tilawa voice recitation.
+ * Renders only while actively listening, reporting results, showing errors, or selecting targets.
+ */
+export default function VoiceRecitationBar({
+  idPrefix,
+  phase = 'idle',
+  micLevel = 0,
+  isSpeaking = false,
+  error = null,
+  confirmedCount = 0,
+  countsByClass = null,
+  lastReport = null,
+  suggestion = null,
+  onDismissLatestMistake = null,
+}) {
+  const prefix = idPrefix || 'review';
+  const isPreparing = phase === 'preparing' || phase === 'starting' || phase === 'stopping';
+  const isListening = phase === 'listening';
+
+  const errorText = phase === 'error' && error
+    ? (ERROR_MESSAGES[error] || ERROR_MESSAGES.MODEL_OR_SESSION_ERROR)
+    : null;
+
+  const hasReport = Boolean(!isListening && lastReport && lastReport.status === 'completed' && !(suggestion && suggestion.suggestedGrade != null));
+  const hasSuggestion = Boolean(suggestion && suggestion.suggestedGrade != null);
+
+  if (!isListening && !isPreparing && !errorText && confirmedCount === 0 && !hasReport && !hasSuggestion) {
+    return null;
+  }
+
+  return (
+    <section
+      id={`${prefix}-voice`}
+      className="voice-recitation-bar"
+      dir="rtl"
+      aria-label="التسميع الصوتي"
+    >
+      <div id={`${prefix}-voice-controls`} className="voice-recitation-bar__controls">
+        {isListening && (
+          <div
+            id={`${prefix}-voice-meter`}
+            className="voice-recitation-bar__meter"
+            aria-label="مستوى التقاط الميكروفون"
+          >
+            <span id={`${prefix}-voice-pulse`} className="voice-recitation-bar__pulse" aria-hidden="true" />
+            {[0.25, 0.55, 0.85, 1.0, 0.65].map((mult, idx) => {
+              const barPct = Math.max(20, Math.min(100, Math.round((micLevel * 100) * mult + (isSpeaking ? 20 : 12))));
+              return (
+                <span
+                  key={idx}
+                  id={`${prefix}-voice-meter-bar-${idx}`}
+                  className="voice-recitation-bar__meter-bar"
+                  style={{ height: `${barPct}%` }}
+                  aria-hidden="true"
+                />
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div id={`${prefix}-voice-meta`} className="voice-recitation-bar__meta">
+        {errorText && (
+          <span
+            id={`${prefix}-voice-status`}
+            className="voice-recitation-bar__status voice-recitation-bar__status--error"
+            role="alert"
+            aria-live="polite"
+          >
+            <i id={`${prefix}-voice-status-icon`} className="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+            <span id={`${prefix}-voice-status-text`} className="voice-recitation-bar__status-text">
+              {errorText}
+            </span>
+          </span>
+        )}
+
+        {confirmedCount > 0 && (
+          <span
+            id={`${prefix}-voice-count`}
+            className="voice-recitation-bar__count"
+            title={countsByClass ? `تبديل: ${countsByClass.wrong_word || 0} | نسيان: ${countsByClass.omitted_word || 0} | تجاوز آية: ${countsByClass.skipped_passage || 0}` : undefined}
+          >
+            <i id={`${prefix}-voice-count-icon`} className="bi bi-x-circle" aria-hidden="true"></i>
+            <span id={`${prefix}-voice-count-value`} className="voice-recitation-bar__count-value">
+              أخطاء: {confirmedCount}
+              {countsByClass && (countsByClass.skipped_passage > 0 || countsByClass.omitted_word > 0 || countsByClass.wrong_word > 0) ? (
+                <>
+                  {' ('}
+                  {[
+                    countsByClass.wrong_word > 0 ? `تبديل ${countsByClass.wrong_word}` : '',
+                    countsByClass.omitted_word > 0 ? `نسيان ${countsByClass.omitted_word}` : '',
+                    countsByClass.skipped_passage > 0 ? `تجاوز ${countsByClass.skipped_passage}` : '',
+                  ].filter(Boolean).join(' • ')}
+                  {')'}
+                </>
+              ) : null}
+            </span>
+          </span>
+        )}
+
+        {confirmedCount > 0 && typeof onDismissLatestMistake === 'function' && (
+          <button
+            id={`${prefix}-voice-dismiss-mistake`}
+            type="button"
+            className="voice-recitation-bar__dismiss-btn"
+            onClick={onDismissLatestMistake}
+            title="رفض وإزالة أحدث خطأ مسجل"
+          >
+            <i id={`${prefix}-voice-dismiss-mistake-icon`} className="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+            <span id={`${prefix}-voice-dismiss-mistake-label`} className="voice-recitation-bar__dismiss-label">
+              رفض أحدث خطأ
+            </span>
+          </button>
+        )}
+
+        {!isListening && lastReport && lastReport.status === 'completed' && !(suggestion && suggestion.suggestedGrade != null) && (
+          <span
+            id={`${prefix}-voice-report`}
+            className={`voice-recitation-bar__report ${
+              (lastReport.summary?.confirmedCount || 0) === 0
+                ? 'voice-recitation-bar__report--clean'
+                : 'voice-recitation-bar__report--mistakes'
+            }`}
+            role="status"
+          >
+            <i
+              id={`${prefix}-voice-report-icon`}
+              className={`bi ${
+                (lastReport.summary?.confirmedCount || 0) === 0
+                  ? 'bi-check-circle-fill'
+                  : 'bi-exclamation-circle-fill'
+              }`}
+              aria-hidden="true"
+            ></i>
+            <span id={`${prefix}-voice-report-text`} className="voice-recitation-bar__report-text">
+              {(lastReport.summary?.confirmedCount || 0) === 0
+                ? 'تلاوة متقنة بدون أخطاء — المقترح: ممتاز (5)'
+                : `انتهى التسميع: ${lastReport.summary.confirmedCount} أخطاء`}
+            </span>
+          </span>
+        )}
+
+        {suggestion && suggestion.suggestedGrade != null && (
+          <span id={`${prefix}-voice-suggestion`} className="voice-recitation-bar__suggestion">
+            <i id={`${prefix}-voice-suggestion-icon`} className="bi bi-lightbulb" aria-hidden="true"></i>
+            <span id={`${prefix}-voice-suggestion-text`} className="voice-recitation-bar__suggestion-text">
+              اقتراح التقييم: {GRADE_LABELS[suggestion.suggestedGrade] || suggestion.suggestedGrade}
+            </span>
+          </span>
+        )}
+      </div>
+    </section>
+  );
+}

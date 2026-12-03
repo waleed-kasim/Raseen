@@ -1,16 +1,16 @@
 import { Suspense, lazy } from 'react'
-import BackButton from '../ui/BackButton'
+import BackButton from '../components/ui/BackButton'
 
 // Lazy load modes to improve performance
-const PageRecognitionMode = lazy(() => import('./modes/PageRecognitionMode'))
-const SequenceMode = lazy(() => import('./modes/SequenceMode'))
-const PrevNextMode = lazy(() => import('./modes/PrevNextMode'))
-const FirstAyahMode = lazy(() => import('./modes/FirstAyahMode'))
-const LastAyahMode = lazy(() => import('./modes/LastAyahMode'))
-const AyahToNumberMode = lazy(() => import('./modes/AyahToNumberMode'))
-const NumberToAyahMode = lazy(() => import('./modes/NumberToAyahMode'))
-const LinksViewMode = lazy(() => import('./modes/LinksViewMode'))
-const LinksQuizMode = lazy(() => import('./modes/LinksQuizMode'))
+const PageRecognitionMode = lazy(() => import('../components/game/modes/PageRecognitionMode'))
+const SequenceMode = lazy(() => import('../components/game/modes/SequenceMode'))
+const PrevNextMode = lazy(() => import('../components/game/modes/PrevNextMode'))
+const FirstAyahMode = lazy(() => import('../components/game/modes/FirstAyahMode'))
+const LastAyahMode = lazy(() => import('../components/game/modes/LastAyahMode'))
+const AyahToNumberMode = lazy(() => import('../components/game/modes/AyahToNumberMode'))
+const NumberToAyahMode = lazy(() => import('../components/game/modes/NumberToAyahMode'))
+const LinksViewMode = lazy(() => import('../components/game/modes/LinksViewMode'))
+const LinksQuizMode = lazy(() => import('../components/game/modes/LinksQuizMode'))
 
 function GameArea({ mode, score, onUpdateScore, onBack, showToast }) {
 
