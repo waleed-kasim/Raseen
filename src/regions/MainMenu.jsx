@@ -132,6 +132,39 @@ function MainMenu({ pagesCount, onStartMode, onShowPages, onSmartReview, onRegul
                 </div>
             </div>
 
+            {/* Onboarding prompt when no memorized pages are recorded yet */}
+            {pagesCount === 0 && (
+                <div
+                    id="main-menu-onboarding-banner"
+                    className="mb-3 p-3 rounded-4 d-flex flex-column flex-sm-row align-items-start align-items-sm-center justify-content-between gap-2"
+                    style={{
+                        background: 'rgba(212, 175, 55, 0.1)',
+                        border: '1px solid rgba(212, 175, 55, 0.45)',
+                    }}
+                >
+                    <div className="d-flex align-items-start gap-2">
+                        <i id="main-menu-onboarding-icon" className="bi bi-journal-bookmark-fill text-gold fs-4 mt-1" aria-hidden="true"></i>
+                        <div>
+                            <div id="main-menu-onboarding-title" className="fw-bold text-white" style={{ fontSize: '0.95rem' }}>
+                                سجّل صفحات حفظك للبدء
+                            </div>
+                            <div id="main-menu-onboarding-desc" className="text-muted" style={{ fontSize: '0.82rem' }}>
+                                ادخل إلى سجل الحفظ وحدد الصفحات التي تحفظها أو تريد حفظها لتفعيل المراجعة الذكية والتحديات.
+                            </div>
+                        </div>
+                    </div>
+                    <button
+                        id="main-menu-onboarding-btn"
+                        type="button"
+                        className="btn btn-sm btn-warning fw-bold rounded-pill px-3 flex-shrink-0"
+                        onClick={() => { handleVisit('pagesList'); onShowPages() }}
+                    >
+                        <i className="bi bi-plus-circle me-1" aria-hidden="true"></i>
+                        فتح سجل الحفظ
+                    </button>
+                </div>
+            )}
+
             {/* 1. Hero Section: Core Actions */}
             <div className="hero-section">
                 {/* Smart Review (Primary) */}
@@ -178,9 +211,14 @@ function MainMenu({ pagesCount, onStartMode, onShowPages, onSmartReview, onRegul
                     </div>
 
                     <div
+                        id="main-menu-pages-log-card"
                         className="hero-card flex-grow-1 cursor-pointer position-relative"
                         onClick={() => { handleVisit('pagesList'); onShowPages() }}
-                        style={{ minHeight: 'auto', background: 'var(--bg-card)' }}
+                        style={{
+                            minHeight: 'auto',
+                            background: 'var(--bg-card)',
+                            ...(pagesCount === 0 ? { borderColor: 'rgba(212, 175, 55, 0.6)' } : {}),
+                        }}
                     >
                         <NotificationDot visible={!visitedState['pagesList']} size="large" />
                         <div className="d-flex justify-content-between align-items-center">

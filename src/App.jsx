@@ -252,6 +252,14 @@ function App() {
     }, 3000)
   }, [])
 
+  const onboardingToastShownRef = useRef(false)
+  useEffect(() => {
+    if (!isLoading && !showFirstTimeModal && currentView === 'menu' && pagesCount === 0 && !onboardingToastShownRef.current) {
+      onboardingToastShownRef.current = true
+      showToast('ابدأ بالدخول إلى «سجل الحفظ» لتسجيل الصفحات التي تحفظها أو تنوي حفظها.', 'info')
+    }
+  }, [isLoading, showFirstTimeModal, currentView, pagesCount, showToast])
+
   // Loading screen
   if (isLoading) {
     return (
