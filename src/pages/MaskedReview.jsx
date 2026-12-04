@@ -1122,21 +1122,20 @@ const MaskedReview = ({ onBack, showToast }) => {
 
 
 
-    const handleAyahReveal = (ayahNumber, targetPageNumber = null) => {
+    const handleAyahReveal = (ayahNumber, targetPageNumber = null, targetSurahId = null) => {
         if (status !== 'playing') return
-        setWords(prev => {
-            const newWords = [...prev]
-            let count = 0
-            newWords.forEach(w => {
-                const samePage = !targetPageNumber || !w.pageNumber || w.pageNumber === targetPageNumber
-                if (samePage && w.ayahNumber === ayahNumber && w.isMasked) {
-                    w.isMasked = false
-                    count++
-                }
-            })
-            if (count > 0) setRevealedCount(curr => curr + count)
-            return newWords
-        })
+        const matchWord = (w) => {
+            if (!w.isMasked || w.ayahNumber !== ayahNumber) return false
+            const samePage = !targetPageNumber || !w.pageNumber || w.pageNumber === targetPageNumber
+            if (!samePage) return false
+            if (!targetSurahId) return true
+            const wSurah = parseInt(String(w.id).split('_')[0], 10)
+            return wSurah === targetSurahId
+        }
+        const count = words.filter(matchWord).length
+        if (count === 0) return
+        setWords(prev => prev.map(w => (matchWord(w) ? { ...w, isMasked: false } : w)))
+        setRevealedCount(curr => curr + count)
     }
 
     const handleFinish = () => {
@@ -1379,7 +1378,7 @@ const MaskedReview = ({ onBack, showToast }) => {
                                                                 number={word.ayahNumber}
                                                                 className="mx-2"
                                                                 style={{ cursor: isInteractive ? 'pointer' : 'default' }}
-                                                                onClick={() => isInteractive ? handleAyahReveal(word.ayahNumber, pageData.pageNumber) : null}
+                                                                onClick={() => isInteractive ? handleAyahReveal(word.ayahNumber, pageData.pageNumber, chunk.surahId) : null}
                                                             />
                                                         )}
                                                     </span>
@@ -1553,7 +1552,7 @@ const MaskedReview = ({ onBack, showToast }) => {
                                                                             number={word.ayahNumber}
                                                                             className="mx-2"
                                                                             style={{ cursor: isInteractive ? 'pointer' : 'default' }}
-                                                                            onClick={() => isInteractive ? handleAyahReveal(word.ayahNumber, pageData.pageNumber) : null}
+                                                                            onClick={() => isInteractive ? handleAyahReveal(word.ayahNumber, pageData.pageNumber, chunk.surahId) : null}
                                                                         />
                                                                     )}
                                                                 </span>
