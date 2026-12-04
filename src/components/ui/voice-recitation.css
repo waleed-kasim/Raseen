@@ -358,9 +358,7 @@
   width: 100%;
   max-width: 740px;
   margin-inline: auto;
-  overflow-x: hidden;
-  overflow-y: visible;
-  padding-bottom: 10px;
+  overflow: hidden;
   direction: rtl;
 }
 
@@ -369,6 +367,7 @@
   flex-direction: column;
   gap: 0.12rem;
   width: 740px;
+  padding-bottom: 16px;
   direction: rtl;
 }
 
