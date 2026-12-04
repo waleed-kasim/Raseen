@@ -343,6 +343,28 @@ const MaskedReview = ({ onBack, showToast }) => {
         }
         return map
     }, [words])
+    const mutashabihahByWordId = useMemo(() => {
+        const map = new Map()
+        for (const w of words) {
+            if (!w?.id) continue
+            const parts = w.id.split('_')
+            const info = getMutashabihahPhrase(parseInt(parts[0], 10), parseInt(parts[1], 10), parseInt(parts[2], 10))
+            if (info) map.set(w.id, info)
+        }
+        return map
+    }, [words, getMutashabihahPhrase])
+    const kashidaTextCacheRef = useRef(new Map())
+    const getCachedKashidaText = useCallback((wordId, text, kCount) => {
+        if (!kCount || kCount <= 0) return text
+        const cache = kashidaTextCacheRef.current
+        const key = `${wordId}:${kCount}`
+        const hit = cache.get(key)
+        if (hit !== undefined) return hit
+        if (cache.size > 2000) cache.clear()
+        const computed = applyKashidaToWord(text, kCount)
+        cache.set(key, computed)
+        return computed
+    }, [])
     const voiceTargets = useMemo(
         () => refineTilawaTargetsByMaskedState(baseVoiceTargets, words),
         [baseVoiceTargets, words]
@@ -1306,11 +1328,7 @@ const MaskedReview = ({ onBack, showToast }) => {
                                                 const hasReflection = wordAnns.some(a => a.reflection)
                                                 const hasNote = wordAnns.some(a => a.notes)
 
-                                                const wordParts = word.id.split('_')
-                                                const wSurah = parseInt(wordParts[0])
-                                                const wAyahNum = parseInt(wordParts[1])
-                                                const wWordIdx = parseInt(wordParts[2])
-                                                const mutashabihahInfo = getMutashabihahPhrase(wSurah, wAyahNum, wWordIdx)
+                                                const mutashabihahInfo = mutashabihahByWordId.get(word.id) || null
                                                 const hasMutashabihah = !word.isMasked && !!mutashabihahInfo
 
                                                 const voiceKey = voice.wordIdToKey.get(word.id) || null
@@ -1327,7 +1345,7 @@ const MaskedReview = ({ onBack, showToast }) => {
                                                     isMasked: word.isMasked,
                                                     weight: wordWeightsById.get(word.id) ?? measureArabicVisualWidth(word.text, word.isEndOfAyah),
                                                     renderNode: (kCount = 0) => {
-                                                        const displayWordText = kCount > 0 ? applyKashidaToWord(word.text, kCount) : word.text
+                                                        const displayWordText = getCachedKashidaText(word.id, word.text, kCount)
                                                         return (
                                                             <span key={word.id} style={{ display: 'inline' }}>
                                                                 <span style={{ position: 'relative' }} className="masked-word-item" data-word-index={idx}>
