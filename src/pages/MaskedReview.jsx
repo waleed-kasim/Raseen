@@ -1446,9 +1446,12 @@ const MaskedReview = ({ onBack, showToast }) => {
                                             if (slot.kind === 'empty') {
                                                 return <div key={lIdx} className="mushaf-line" aria-hidden="true" />
                                             }
+                                            const lineItems = mushafLines[lIdx] || []
+                                            const nextTextSlot = slots.slice(lIdx + 1).find((sl) => sl.kind === 'text')
+                                            const isShortChunkEnd = (!nextTextSlot || nextTextSlot.chunkIdx !== slot.chunkIdx) && lineItems.length > 0 && lineItems.length < 6
                                             return (
-                                                <div key={lIdx} className="mushaf-line">
-                                                    {(mushafLines[lIdx] || []).map((u) => u.renderNode(kashidaByItemIndex[u.globalIdx] || 0))}
+                                                <div key={lIdx} className={`mushaf-line ${isShortChunkEnd ? 'mushaf-line--last' : ''}`}>
+                                                    {lineItems.map((u) => u.renderNode(kashidaByItemIndex[u.globalIdx] || 0))}
                                                 </div>
                                             )
                                         }) : mushafLines.map((lineItems, lIdx) => (
@@ -1590,11 +1593,14 @@ const MaskedReview = ({ onBack, showToast }) => {
                                                         </div>
                                                     ) : useStandardLines ? (
                                                         <MushafScaledFrame fontScale={fontScale}>
-                                                            {mushafLines.map((lineItems, lIdx) => (
-                                                                <div key={lIdx} className="mushaf-line">
-                                                                    {lineItems.map((u) => u.renderNode(kashidaByItemIndex[u.globalIdx] || 0))}
-                                                                </div>
-                                                            ))}
+                                                            {mushafLines.map((lineItems, lIdx) => {
+                                                                const isShortEnd = lIdx === mushafLines.length - 1 && lineItems.length > 0 && lineItems.length < 6
+                                                                return (
+                                                                    <div key={lIdx} className={`mushaf-line ${isShortEnd ? 'mushaf-line--last' : ''}`}>
+                                                                        {lineItems.map((u) => u.renderNode(kashidaByItemIndex[u.globalIdx] || 0))}
+                                                                    </div>
+                                                                )
+                                                            })}
                                                         </MushafScaledFrame>
                                                     ) : chunkWordEntries.map((u) => u.renderNode(0))}
                                                 </div>
