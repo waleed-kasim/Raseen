@@ -1485,7 +1485,7 @@ textarea *,
 
 .visible-word {
   cursor: text;
-  transition: background-color 0.2s;
+  transition: color 0.85s ease;
   border-radius: 4px;
   padding: 0 2px;
 }
@@ -1612,6 +1612,10 @@ textarea *,
 .mushaf-day-mode .interactive-word--voice-suspected {
   background: rgba(217, 119, 6, 0.16) !important;
   color: #92400e !important;
+}
+
+.mushaf-day-mode .visible-word.interactive-word--voice-current {
+  color: #047857 !important;
 }
 
 /* ============================================
