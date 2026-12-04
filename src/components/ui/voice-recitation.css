@@ -358,7 +358,9 @@
   width: 100%;
   max-width: 740px;
   margin-inline: auto;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: visible;
+  padding-bottom: 10px;
   direction: rtl;
 }
 
@@ -398,7 +400,7 @@
   max-width: 100%;
   aspect-ratio: 1 / 1;
   margin: 0.75rem auto;
-  padding: 1.5rem 1.25rem;
+  padding: 2rem 1.25rem;
   border-radius: 50%;
   display: flex;
   flex-direction: column;
@@ -412,8 +414,8 @@
 .mushaf-line--opening {
   justify-content: center;
   gap: 0.34em;
-  height: 48px;
-  line-height: 48px;
+  height: 54px;
+  line-height: 54px;
 }
 
 .mushaf-line > span,
