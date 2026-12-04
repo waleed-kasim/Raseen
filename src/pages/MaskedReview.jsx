@@ -1745,6 +1745,7 @@ const MaskedReview = ({ onBack, showToast }) => {
                         phase={voice.phase}
                         tier={voice.tier}
                         progress={voice.progress}
+                        loadingStage={voice.loadingStage}
                         micLevel={voice.micLevel}
                         isSpeaking={voice.isSpeaking}
                         error={voice.error}

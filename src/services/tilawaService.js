@@ -21,24 +21,77 @@ const sharedEngine = {
 };
 
 /**
- * Always use the full accuracy model tier (`full` is the sole runtime option).
- * @returns {'full'}
+ * Detect whether the current browser is a mobile/tablet or low-memory device
+ * where the 25 MB `lite` model runs reliably in WASM instead of the 68 MB `full` model.
+ * @returns {'lite'|'full'}
  */
 export function getTilawaTier() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(TILAWA_TIER_STORAGE_KEY);
+      if (saved === 'lite' || saved === 'full') return saved;
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  try {
+    if (typeof navigator !== 'undefined') {
+      const ua = navigator.userAgent || '';
+      const isAppleTouch = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+      const isMobileUa = navigator.userAgentData?.mobile ?? /Android|Mobile|Tablet/i.test(ua);
+      const lowMem = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory < 4;
+      if (isAppleTouch || isMobileUa || lowMem) {
+        return 'lite';
+      }
+    }
+  } catch {
+    // Ignore navigator detection error
+  }
   return 'full';
 }
 
 /**
- * Persist model tier (`full` only). Returns true if persisted.
- * @param {'full'} tier
+ * Synchronously capture AudioContext + microphone stream inside a user tap/click handler
+ * so mobile browsers (iOS Safari / Android Chrome) keep the audio session alive across async model loading.
+ */
+export function prepareTilawaMicrophone() {
+  try {
+    if (typeof window === 'undefined' || !navigator?.mediaDevices?.getUserMedia) return null;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    const context = new AudioCtx();
+    void context.resume().catch(() => {});
+    const stream = navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    stream.catch(() => {});
+    let released = false;
+    return {
+      context,
+      stream,
+      release() {
+        if (released) return;
+        released = true;
+        void stream.then((s) => s.getTracks().forEach((t) => t.stop()), () => {});
+        void context.close().catch(() => {});
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Persist model tier (`full` or `lite`). Returns true if persisted.
+ * @param {'full'|'lite'} tier
  * @returns {boolean}
  */
 export function setTilawaTier(tier) {
-  if (tier !== 'full') return false;
+  if (tier !== 'full' && tier !== 'lite') return false;
   try {
     if (typeof localStorage === 'undefined') return false;
-    localStorage.setItem(TILAWA_TIER_STORAGE_KEY, 'full');
-    return localStorage.getItem(TILAWA_TIER_STORAGE_KEY) === 'full';
+    localStorage.setItem(TILAWA_TIER_STORAGE_KEY, tier);
+    return localStorage.getItem(TILAWA_TIER_STORAGE_KEY) === tier;
   } catch {
     return false;
   }
@@ -241,6 +294,7 @@ export function createTilawaController(options = {}) {
     phase: alreadyReady ? 'ready' : 'idle', // idle | preparing | ready | starting | listening | stopping | error
     tier: initialTier,
     progress: alreadyReady ? 1 : 0,
+    loadingStage: null,
     micLevel: 0,
     isSpeaking: false,
     pauseElapsedMs: 0,
@@ -535,7 +589,9 @@ export function createTilawaController(options = {}) {
         setEngine(null, null, eng.referenceIndex);
       }
 
-      emit({ phase: 'preparing', tier: requestedTier, progress: 0, errorCode: null });
+      emit({ phase: 'preparing', tier: requestedTier, progress: 0, loadingStage: 'model', errorCode: null });
+      // Yield one tick so the browser paints the loading indicator before heavy WASM/ONNX work starts
+      await new Promise((r) => setTimeout(r, 0));
 
       const doLoad = async () => {
         const assetBase = resolveTilawaAssetBase();
@@ -547,11 +603,11 @@ export function createTilawaController(options = {}) {
             assetBase,
             wasmPaths,
             providers: ['wasm'],
-            threads: 1,
             onProgress: (p) => {
               if (generation !== myGen) return;
               const frac = typeof p?.fraction === 'number' ? Math.max(0, Math.min(1, p.fraction)) : 0;
-              emit({ progress: frac });
+              const stage = p?.stage === 'warmup' ? 'warmup' : 'model';
+              emit({ progress: frac, loadingStage: stage });
             },
           }),
           loadReferenceFn(assetBase),
@@ -595,14 +651,19 @@ export function createTilawaController(options = {}) {
     });
   }
 
-  async function start(target, candidateTargets = []) {
+  async function start(target, candidateTargets = [], startOptions = {}) {
     return serialize(async () => {
       const myGen = ++generation;
+      let pendingPreparedMic = startOptions?.prepared || null;
       await cleanupCapture();
-      if (generation !== myGen) return;
+      if (generation !== myGen) {
+        pendingPreparedMic?.release?.();
+        return;
+      }
 
       const eng = getEngine();
       if (!eng.tilawaInstance || !eng.referenceIndex) {
+        pendingPreparedMic?.release?.();
         const currentTier = getTilawaTier();
         emit({ phase: 'error', errorCode: 'NOT_PREPARED', tier: currentTier });
         throw new Error('NOT_PREPARED');
@@ -610,6 +671,7 @@ export function createTilawaController(options = {}) {
 
       const validated = validateTilawaTarget(target, eng.referenceIndex);
       if (!validated.valid) {
+        pendingPreparedMic?.release?.();
         emit({ phase: 'error', errorCode: validated.reason || 'INVALID_RANGE' });
         throw new Error(validated.reason || 'INVALID_RANGE');
       }
@@ -686,7 +748,12 @@ export function createTilawaController(options = {}) {
         activeSession = session;
         activeUnsubscribe = unsub;
 
-        const mic = await eng.tilawaInstance.listen(session, { onLevel: makeOnLevel() });
+        const listenOpts = { onLevel: makeOnLevel() };
+        if (pendingPreparedMic) {
+          listenOpts.prepared = pendingPreparedMic;
+          pendingPreparedMic = null;
+        }
+        const mic = await eng.tilawaInstance.listen(session, listenOpts);
         if (generation !== myGen) {
           try {
             await mic.stop();
@@ -777,7 +844,12 @@ export function createTilawaController(options = {}) {
         activeSession = discoverySession;
         activeUnsubscribe = discoveryUnsub;
 
-        const mic = await eng.tilawaInstance.listen(discoverySession, { onLevel: makeOnLevel() });
+        const discListenOpts = { onLevel: makeOnLevel() };
+        if (pendingPreparedMic) {
+          discListenOpts.prepared = pendingPreparedMic;
+          pendingPreparedMic = null;
+        }
+        const mic = await eng.tilawaInstance.listen(discoverySession, discListenOpts);
         if (generation !== myGen) {
           try {
             await mic.stop();
@@ -790,6 +862,7 @@ export function createTilawaController(options = {}) {
         activeMic = mic;
         emit({ phase: 'listening', micLevel: 0, isSpeaking: false, errorCode: null });
       } catch (err) {
+        pendingPreparedMic?.release?.();
         await cleanupCapture();
         if (generation !== myGen) return;
         emit({

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { createTilawaController, getTilawaTier } from '../services/tilawaService';
+import { createTilawaController, getTilawaTier, prepareTilawaMicrophone } from '../services/tilawaService';
 import { dismissLatestVoiceMistake, summarizeVoiceMistakes } from '../services/tilawaMistakes';
 import { SRSService } from '../services/srs';
 import { recordVoiceSessionStats } from '../services/statsService';
@@ -19,6 +19,7 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
     phase: 'idle',
     tier: getTilawaTier(),
     progress: 0,
+    loadingStage: null,
     micLevel: 0,
     isSpeaking: false,
     currentKey: null,
@@ -105,13 +106,20 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
 
   const start = useCallback(async () => {
     if (!selectedTarget || !enabled) return;
-    const ctrl = getController();
-    const snap = ctrl.getSnapshot();
-    const wantedTier = getTilawaTier();
-    if (snap.phase !== 'ready' || snap.tier !== wantedTier) {
-      await ctrl.prepare({ tier: wantedTier });
+    // Capture AudioContext + Mic synchronously inside the click gesture (required on iOS/Android)
+    const preparedMic = prepareTilawaMicrophone();
+    try {
+      const ctrl = getController();
+      const snap = ctrl.getSnapshot();
+      const wantedTier = getTilawaTier();
+      if (snap.phase !== 'ready' || snap.tier !== wantedTier) {
+        await ctrl.prepare({ tier: wantedTier });
+      }
+      await ctrl.start(selectedTarget, targets, { prepared: preparedMic });
+    } catch (err) {
+      preparedMic?.release?.();
+      throw err;
     }
-    await ctrl.start(selectedTarget, targets);
   }, [getController, selectedTarget, targets, enabled]);
 
   const selectTarget = useCallback(async (nextId) => {
@@ -189,6 +197,7 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
     phase: snapshot.phase,
     tier: snapshot.tier,
     progress: snapshot.progress,
+    loadingStage: snapshot.loadingStage || null,
     micLevel: snapshot.micLevel || 0,
     isSpeaking: Boolean(snapshot.isSpeaking),
     pauseElapsedMs: snapshot.pauseElapsedMs || 0,

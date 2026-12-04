@@ -35,8 +35,8 @@ export function VoiceRecitationButton({
   let actionLabel = compact ? '' : 'تسميع';
   let actionIcon = 'bi-mic-fill';
   if (phase === 'preparing' || phase === 'starting') {
-    actionLabel = '';
-    actionIcon = 'bi-hourglass-split';
+    actionLabel = compact ? '' : 'جاري التحميل...';
+    actionIcon = 'bi-arrow-repeat voice-recitation-bar__spin';
   } else if (phase === 'stopping') {
     actionLabel = '';
     actionIcon = 'bi-stop-circle';
@@ -73,6 +73,8 @@ export function VoiceRecitationButton({
 export default function VoiceRecitationBar({
   idPrefix,
   phase = 'idle',
+  progress = 0,
+  loadingStage = null,
   micLevel = 0,
   isSpeaking = false,
   error = null,
@@ -105,6 +107,27 @@ export default function VoiceRecitationBar({
       aria-label="التسميع الصوتي"
     >
       <div id={`${prefix}-voice-controls`} className="voice-recitation-bar__controls">
+        {isPreparing && (
+          <div id={`${prefix}-voice-loading`} className="voice-recitation-bar__loading" role="status" aria-live="polite">
+            <i id={`${prefix}-voice-loading-icon`} className="bi bi-arrow-repeat voice-recitation-bar__spin" aria-hidden="true"></i>
+            <span id={`${prefix}-voice-loading-text`} className="voice-recitation-bar__loading-text">
+              {phase === 'stopping'
+                ? 'جاري إنهاء التسميع...'
+                : loadingStage === 'warmup'
+                  ? 'جاري تهيئة محرك الصوت...'
+                  : phase === 'starting'
+                    ? 'جاري تشغيل الميكروفون...'
+                    : `جاري تحميل خدمة التسميع${progress > 0 ? ` (${Math.round(progress * 100)}%)` : '...'}`}
+            </span>
+            <div id={`${prefix}-voice-loading-track`} className="voice-recitation-bar__loading-track" aria-hidden="true">
+              <div
+                id={`${prefix}-voice-loading-fill`}
+                className={`voice-recitation-bar__loading-fill ${loadingStage === 'warmup' || phase === 'starting' || progress <= 0 ? 'voice-recitation-bar__loading-fill--indeterminate' : ''}`}
+                style={{ width: progress > 0 && loadingStage !== 'warmup' && phase === 'preparing' ? `${Math.round(progress * 100)}%` : '38%' }}
+              />
+            </div>
+          </div>
+        )}
         {isListening && (
           <div
             id={`${prefix}-voice-meter`}
