@@ -1525,6 +1525,26 @@ textarea *,
   border-color: #666;
 }
 
+.masked-word--hint-note {
+  border-color: #3b82f6 !important;
+  border-width: 1.5px !important;
+}
+
+.masked-word--hint-reflection {
+  border-color: #8b5cf6 !important;
+  border-width: 1.5px !important;
+}
+
+.masked-word--hint-medium {
+  border-color: #fbbf24 !important;
+  border-width: 1.5px !important;
+}
+
+.masked-word--hint-high {
+  border-color: #ef4444 !important;
+  border-width: 1.5px !important;
+}
+
 .two-page-spread-meta {
   display: inline-flex;
   align-items: center;

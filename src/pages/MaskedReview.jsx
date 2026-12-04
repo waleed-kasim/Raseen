@@ -40,7 +40,16 @@ const MaskedReview = ({ onBack, showToast }) => {
     })
     const [selectedFont, setSelectedFont] = useState(() => localStorage.getItem('smartReviewFont') || 'Amiri Quran')
     const [pageThemeMode, setPageThemeMode] = useState(() => localStorage.getItem('raseenPageTheme') || 'night')
+    const [showMaskedAnnotationBorders, setShowMaskedAnnotationBorders] = useState(() => localStorage.getItem('raseen.masked.annotation-borders') === 'true')
     const [showSettings, setShowSettings] = useState(false)
+
+    const toggleMaskedAnnotationBorders = () => {
+        setShowMaskedAnnotationBorders(prev => {
+            const next = !prev
+            try { localStorage.setItem('raseen.masked.annotation-borders', String(next)) } catch { /* ignore */ }
+            return next
+        })
+    }
 
     const [isPortrait, setIsPortrait] = useState(window.innerHeight > window.innerWidth)
     const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
@@ -906,21 +915,17 @@ const MaskedReview = ({ onBack, showToast }) => {
             (ann.wordIds && ann.wordIds.includes(wordId)) || ann.id === wordId
         )
 
-        // If not selected OR word is target for range
+        // 1st click: mark anchor word only and wait for user to finish selecting the range
         if (!mobileAnchor && !selectedWordIds.has(wordId)) {
-            // Start selection
             setMobileAnchor(wordId)
             setSelectedWordIds(new Set([wordId]))
-
-            // Trigger menu
-            const rect = e?.target?.getBoundingClientRect() || { left: 0, bottom: 0, width: 0 }
-            setContextMenu({ x: rect.left + rect.width / 2, y: rect.bottom + 10 })
+            setContextMenu(null)
             justSelectedRef.current = true
             return
         }
 
         if (mobileAnchor === wordId) {
-            // If already selecting this word, tapping again shows notes (if any) or cancels
+            // 2nd click on the same single word: show existing notes or open menu for this 1 word
             if (wordAnns.length > 0 && selectedWordIds.has(wordId) && selectedWordIds.size === 1) {
                 if (isMobile) setMobileViewer(wordAnns)
                 else setTooltip({ x: e.clientX, y: e.clientY, wordId, allAnnotations: wordAnns })
@@ -930,8 +935,9 @@ const MaskedReview = ({ onBack, showToast }) => {
                 return
             }
             setMobileAnchor(null)
-            setSelectedWordIds(new Set())
-            setTooltip(null)
+            const rect = e?.target?.getBoundingClientRect() || { left: 0, bottom: 0, width: 0 }
+            setContextMenu({ x: rect.left + rect.width / 2, y: rect.bottom + 10 })
+            justSelectedRef.current = true
             return
         }
 
@@ -1338,6 +1344,10 @@ const MaskedReview = ({ onBack, showToast }) => {
                                         voiceMark?.state === 'suspected' ? 'interactive-word--voice-suspected' : '',
                                         voiceMark?.errorClass ? `interactive-word--voice-class-${voiceMark.errorClass}` : '',
                                         word.isMasked && nextWaitingWordId === word.id ? 'masked-word--voice-waiting' : '',
+                                        word.isMasked && showMaskedAnnotationBorders && hasNote ? 'masked-word--hint-note' : '',
+                                        word.isMasked && showMaskedAnnotationBorders && hasReflection ? 'masked-word--hint-reflection' : '',
+                                        word.isMasked && showMaskedAnnotationBorders && hasDifficultyMedium ? 'masked-word--hint-medium' : '',
+                                        word.isMasked && showMaskedAnnotationBorders && hasDifficultyHigh ? 'masked-word--hint-high' : '',
                                     ].filter(Boolean).join(' ')
 
                                     allEntries.push({
@@ -1509,6 +1519,10 @@ const MaskedReview = ({ onBack, showToast }) => {
                                                     voiceMark?.state === 'suspected' ? 'interactive-word--voice-suspected' : '',
                                                     voiceMark?.errorClass ? `interactive-word--voice-class-${voiceMark.errorClass}` : '',
                                                     word.isMasked && nextWaitingWordId === word.id ? 'masked-word--voice-waiting' : '',
+                                                    word.isMasked && showMaskedAnnotationBorders && hasNote ? 'masked-word--hint-note' : '',
+                                                    word.isMasked && showMaskedAnnotationBorders && hasReflection ? 'masked-word--hint-reflection' : '',
+                                                    word.isMasked && showMaskedAnnotationBorders && hasDifficultyMedium ? 'masked-word--hint-medium' : '',
+                                                    word.isMasked && showMaskedAnnotationBorders && hasDifficultyHigh ? 'masked-word--hint-high' : '',
                                                 ].filter(Boolean).join(' ')
 
                                                 chunkWordEntries.push({
@@ -1960,6 +1974,30 @@ const MaskedReview = ({ onBack, showToast }) => {
                                 </div>
 
                                 <VoiceRecitationModeSelector idPrefix="masked-review" />
+
+                                <div id="masked-review-annotation-borders-group" className="col-12">
+                                    <label className="form-label text-muted small mb-1">حواف المربعات المخفية للملاحظات والصعوبة</label>
+                                    <div className="d-flex gap-2">
+                                        <button
+                                            id="masked-review-annotation-borders-on"
+                                            type="button"
+                                            className={`btn btn-sm flex-grow-1 ${showMaskedAnnotationBorders ? 'btn-warning' : 'btn-outline-secondary'}`}
+                                            onClick={() => !showMaskedAnnotationBorders && toggleMaskedAnnotationBorders()}
+                                        >
+                                            <i className="bi bi-border-style me-1" aria-hidden="true"></i>
+                                            تفعيل إبراز الحواف
+                                        </button>
+                                        <button
+                                            id="masked-review-annotation-borders-off"
+                                            type="button"
+                                            className={`btn btn-sm flex-grow-1 ${!showMaskedAnnotationBorders ? 'btn-warning' : 'btn-outline-secondary'}`}
+                                            onClick={() => showMaskedAnnotationBorders && toggleMaskedAnnotationBorders()}
+                                        >
+                                            <i className="bi bi-eye-slash me-1" aria-hidden="true"></i>
+                                            إخفاء (افتراضي)
+                                        </button>
+                                    </div>
+                                </div>
 
                             </div>
                         </div>
