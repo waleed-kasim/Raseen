@@ -607,3 +607,61 @@ test('smart discovery populates discoveryPrefixKeys for words recited before loc
     await controller.dispose();
   }
 });
+
+test('createTilawaController still records skipped_passage when jumping forward over unrecited ayahs', async () => {
+  let emitSessionEvent = null;
+  const mockTilawa = {
+    startMemorization: () => ({
+      id: 'sess-skip',
+      subscribe: (fn) => {
+        emitSessionEvent = fn;
+        return () => {};
+      },
+      end: async () => [],
+    }),
+    listen: async () => ({ stop: async () => [] }),
+    dispose: async () => {},
+  };
+
+  const controller = createTilawaController({
+    createTilawaFn: async () => mockTilawa,
+    loadReferenceFn: async () => MOCK_REF_INDEX,
+  });
+
+  await controller.prepare({ tier: 'full' });
+  const [target] = buildTilawaTargets([
+    {
+      chunkId: 'c1',
+      surahId: 1,
+      ayahs: [
+        { number: 1, text: 'بسم الله الرحمن الرحيم' },
+        { number: 2, text: 'الحمد لله رب العالمين' },
+        { number: 3, text: 'الرحمن الرحيم' },
+      ],
+    },
+  ]);
+
+  await controller.start(target);
+  try {
+    // Reciter starts at 1:1:1, then skips Ayah 2 and jumps to 1:3:2 (2 consecutive hits to confirm jump)
+    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 1, word: 1 } }] });
+    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 3, word: 2 } }] });
+    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 3, word: 2 } }] });
+
+    emitSessionEvent({
+      type: 'checker',
+      id: 'skip-1',
+      state: 'confirmed',
+      errorClass: 'skipped_passage',
+      location: { surah: 1, ayah: 2, word: 1 },
+      timeMs: 3200,
+    });
+
+    const summary = controller.getSnapshot().summary;
+    assert.equal(summary.confirmedCount, 1);
+    assert.equal(summary.countsByClass.skipped_passage, 1);
+  } finally {
+    await controller.stop('user');
+    await controller.dispose();
+  }
+});

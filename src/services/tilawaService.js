@@ -282,6 +282,7 @@ export function createTilawaController(options = {}) {
   // 5-level recall / hesitation / backtrack state (silence-only so 6-harakah Madd never counts as a pause)
   let highWaterMarkIdx = -1;
   let highWaterMarkKey = null;
+  let recitedIndices = new Set();
   let waitingKeyOverride = null;
   let activeBacktrackKey = null;
   let pendingJumpIdx = -1;
@@ -523,6 +524,7 @@ export function createTilawaController(options = {}) {
             pendingJumpCount = 0;
 
             if (obsIdx > highWaterMarkIdx) {
+              const prevHigh = highWaterMarkIdx;
               if (silentPauseMs > 0) {
                 const pauseLvl = classifyRecallPauseLevel(silentPauseMs);
                 const pausedKey = waitingKeyOverride || activeOrderedKeys[highWaterMarkIdx + 1] || highWaterMarkKey;
@@ -530,6 +532,18 @@ export function createTilawaController(options = {}) {
                   upsertRecallMark(pausedKey, pauseLvl, 'pause');
                   fluencyChanged = true;
                 }
+              }
+              if (prevHigh < 0) {
+                if (obsIdx <= 4) {
+                  for (let i = 0; i <= obsIdx; i += 1) recitedIndices.add(i);
+                } else {
+                  recitedIndices.add(obsIdx);
+                }
+              } else if (obsIdx - prevHigh <= 4) {
+                for (let i = prevHigh; i <= obsIdx; i += 1) recitedIndices.add(i);
+              } else {
+                // Forward jump: only mark landing word as recited so skipped words can still be flagged
+                recitedIndices.add(obsIdx);
               }
               highWaterMarkIdx = obsIdx;
               highWaterMarkKey = obsKey;
@@ -588,11 +602,14 @@ export function createTilawaController(options = {}) {
         return;
       }
       const errIdx = errKey ? activeKeyOrder.get(errKey) : undefined;
+      const isPassageSkip = ev.errorClass === 'skipped_passage';
       if (
+        !isPassageSkip &&
         (ev.state === 'suspected' || ev.state === 'confirmed') &&
         typeof errIdx === 'number' &&
         highWaterMarkIdx >= 0 &&
-        errIdx <= highWaterMarkIdx - 6
+        errIdx <= highWaterMarkIdx - 6 &&
+        recitedIndices.has(errIdx)
       ) {
         // Region already passed by 6+ words: never record or late-confirm a mistake behind the reciter
         const existingId = ev.id ? String(ev.id) : null;
@@ -801,6 +818,7 @@ export function createTilawaController(options = {}) {
         currentKey = null;
         highWaterMarkIdx = -1;
         highWaterMarkKey = null;
+        recitedIndices = new Set();
         waitingKeyOverride = null;
         activeBacktrackKey = null;
         pendingJumpIdx = -1;

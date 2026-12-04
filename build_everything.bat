@@ -25,4 +25,6 @@ echo    BUILD FINISHED!
 echo    PC: Check 'dist-electron'
 echo    Mobile: Check 'android/app/build/outputs/apk/debug'
 echo ======================================================
-pause
+echo    Window stays open so you can copy any output freely.
+echo ======================================================
+cmd /k
