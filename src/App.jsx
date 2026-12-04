@@ -13,7 +13,6 @@ import { StorageService } from './services/storage'
 import { prewarmTilawaInBackground } from './services/tilawaService'
 
 import FirstTimeModal from './components/ui/FirstTimeModal'
-import mutashabihatVerses from './data/mutashabihat_verses.json'
 
 function App() {
   // App State

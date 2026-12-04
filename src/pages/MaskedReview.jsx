@@ -318,6 +318,31 @@ const MaskedReview = ({ onBack, showToast }) => {
     }, [page, mode, pagePairs])
 
     const baseVoiceTargets = useMemo(() => buildTilawaTargets(activeVoiceChunks), [activeVoiceChunks])
+    const annotationsByWordId = useMemo(() => {
+        const map = new Map()
+        for (const ann of Object.values(annotations || {})) {
+            if (!ann) continue
+            if (Array.isArray(ann.wordIds) && ann.wordIds.length > 0) {
+                for (const wid of ann.wordIds) {
+                    const list = map.get(wid)
+                    if (list) list.push(ann)
+                    else map.set(wid, [ann])
+                }
+            } else if (ann.id) {
+                const list = map.get(ann.id)
+                if (list) list.push(ann)
+                else map.set(ann.id, [ann])
+            }
+        }
+        return map
+    }, [annotations])
+    const wordWeightsById = useMemo(() => {
+        const map = new Map()
+        for (const w of words) {
+            if (w?.id) map.set(w.id, measureArabicVisualWidth(w.text, w.isEndOfAyah))
+        }
+        return map
+    }, [words])
     const voiceTargets = useMemo(
         () => refineTilawaTargetsByMaskedState(baseVoiceTargets, words),
         [baseVoiceTargets, words]
@@ -1273,9 +1298,7 @@ const MaskedReview = ({ onBack, showToast }) => {
                                                 if (!belongsToChunk) return
 
                                                 const isSelected = selectedWordIds.has(word.id)
-                                                const wordAnns = isInteractive ? Object.values(annotations).filter(ann =>
-                                                    (ann.wordIds && ann.wordIds.includes(word.id)) || ann.id === word.id
-                                                ) : []
+                                                const wordAnns = isInteractive ? (annotationsByWordId.get(word.id) || []) : []
 
                                                 const isAnchor = isInteractive && mobileAnchor === word.id
                                                 const hasDifficultyHigh = wordAnns.some(a => a.difficulty === 'high')
@@ -1302,7 +1325,7 @@ const MaskedReview = ({ onBack, showToast }) => {
                                                 chunkWordEntries.push({
                                                     text: word.isMasked ? '' : word.text,
                                                     isMasked: word.isMasked,
-                                                    weight: measureArabicVisualWidth(word.text, word.isEndOfAyah),
+                                                    weight: wordWeightsById.get(word.id) ?? measureArabicVisualWidth(word.text, word.isEndOfAyah),
                                                     renderNode: (kCount = 0) => {
                                                         const displayWordText = kCount > 0 ? applyKashidaToWord(word.text, kCount) : word.text
                                                         return (

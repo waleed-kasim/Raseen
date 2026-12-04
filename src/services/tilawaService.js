@@ -635,12 +635,17 @@ export function createTilawaController(options = {}) {
         const assetBase = resolveTilawaAssetBase();
         const wasmPaths = `${assetBase}runtime/ort/${TILAWA_ORT_VERSION}/`;
         const createFn = createTilawaFn || (await import('@tilawa/core/web')).createTilawa;
+        const requestedThreads =
+          typeof navigator !== 'undefined' && Number.isFinite(navigator.hardwareConcurrency)
+            ? Math.min(4, Math.max(2, navigator.hardwareConcurrency))
+            : 2;
         const [instance, refIdx] = await Promise.all([
           createFn({
             tier: requestedTier,
             assetBase,
             wasmPaths,
             providers: ['wasm'],
+            threads: requestedThreads,
             onProgress: (p) => {
               const frac = typeof p?.fraction === 'number' ? Math.max(0, Math.min(1, p.fraction)) : 0;
               const stage = p?.stage === 'warmup' ? 'warmup' : 'model';
@@ -770,12 +775,18 @@ export function createTilawaController(options = {}) {
       const makeOnLevel = () => (db) => {
         if (generation !== myGen) return;
         const now = Date.now();
-        if (now - lastLevelEmitAt < 90) return;
+        if (now - lastLevelEmitAt < 220) return;
         lastLevelEmitAt = now;
         const level = Number.isFinite(db) ? Math.max(0, Math.min(1, (db + 55) / 50)) : 0;
         currentIsSpeaking = level > 0.12;
         if (currentIsSpeaking) {
           silentPauseMs = 0;
+        }
+        if (
+          Math.abs(level - (snapshot.micLevel || 0)) < 0.06 &&
+          currentIsSpeaking === Boolean(snapshot.isSpeaking)
+        ) {
+          return;
         }
         emit({ micLevel: level, isSpeaking: currentIsSpeaking });
       };

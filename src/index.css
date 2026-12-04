@@ -2340,6 +2340,16 @@ textarea *,
   box-sizing: border-box;
 }
 
+/* Mobile GPU optimization: avoid expensive full-screen backdrop blur repaints */
+@media (max-width: 768px) {
+  .hero-card,
+  .mut-mob-hdr,
+  .mut-overlay {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
 .mut-modal {
   background: #121218;
   border: 1.5px solid rgba(212, 175, 55, 0.35);
