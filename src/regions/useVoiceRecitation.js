@@ -67,8 +67,9 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
     const k2w = new Map();
     const k2t = new Map();
     for (const t of targets) {
-      if (t?.bindings) {
-        for (const b of t.bindings) {
+      const displayBindings = t?.allBindings || t?.bindings;
+      if (displayBindings) {
+        for (const b of displayBindings) {
           if (!w2k.has(b.wordId)) w2k.set(b.wordId, b.key);
           if (!k2w.has(b.key)) k2w.set(b.key, b.wordId);
           if (b.text && !k2t.has(b.key)) k2t.set(b.key, b.text);

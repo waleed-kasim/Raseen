@@ -324,6 +324,7 @@ export function refineTilawaTargetsByMaskedState(baseTargets = [], words = []) {
           ...t,
           fromAyah: frontierAyah,
           bindings: t.bindings.filter((b) => b.ayah >= frontierAyah),
+          allBindings: t.allBindings || t.bindings,
           priorityBias: 2,
         });
         continue;
@@ -342,6 +343,7 @@ export function refineTilawaTargetsByMaskedState(baseTargets = [], words = []) {
           targetId: `${t.targetId}:anchor:${peekHit.ayahNumber}`,
           fromAyah: peekHit.ayahNumber,
           bindings: t.bindings.filter((b) => b.ayah >= peekHit.ayahNumber),
+          allBindings: t.allBindings || t.bindings,
           priorityBias: 1,
         });
       }
