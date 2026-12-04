@@ -202,20 +202,23 @@ export function getPrecomputedMushafLayout(items, pageNumber, getWeight = null, 
           }
         }
       }
-      return { lines, kashidaByItemIndex, fontScale };
+      return { lines, kashidaByItemIndex, fontScale, slots: Array.isArray(entry.slots) ? entry.slots : null };
     }
 
     // When MaskedReview merges waqf symbols, adjust precomputed line counts proportionally (never discard Edge-measured breaks)
     const diff = totalInCounts - items.length;
     const adjustedCounts = [...entry.c];
-    if (diff > 0 && diff < totalInCounts) {
+    const nonZeroLines = adjustedCounts
+      .map((cnt, idx) => (cnt > 0 ? idx : -1))
+      .filter((idx) => idx !== -1);
+    if (diff > 0 && diff < totalInCounts && nonZeroLines.length > 0) {
       for (let d = 0; d < diff; d += 1) {
-        const targetLine = Math.min(adjustedCounts.length - 1, Math.floor((d + 0.5) * adjustedCounts.length / diff));
+        const targetLine = nonZeroLines[Math.min(nonZeroLines.length - 1, Math.floor((d + 0.5) * nonZeroLines.length / diff))];
         if (adjustedCounts[targetLine] > 1) adjustedCounts[targetLine] -= 1;
       }
-    } else if (diff < 0) {
+    } else if (diff < 0 && nonZeroLines.length > 0) {
       for (let d = 0; d < -diff; d += 1) {
-        const targetLine = Math.min(adjustedCounts.length - 1, Math.floor((d + 0.5) * adjustedCounts.length / (-diff)));
+        const targetLine = nonZeroLines[Math.min(nonZeroLines.length - 1, Math.floor((d + 0.5) * nonZeroLines.length / (-diff)))];
         adjustedCounts[targetLine] += 1;
       }
     }
@@ -238,12 +241,22 @@ export function getPrecomputedMushafLayout(items, pageNumber, getWeight = null, 
         kashidaByItemIndex[mappedIdx] = Math.min(8, Math.max(kashidaByItemIndex[mappedIdx], Number(kc) || 0));
       }
     }
-    return { lines, kashidaByItemIndex, fontScale };
+    return { lines, kashidaByItemIndex, fontScale, slots: Array.isArray(entry.slots) ? entry.slots : null };
   }
 
   const lines = distributeMushafLines(items, STANDARD_MUSHAF_LINES, getWeight);
   const kashidaByItemIndex = new Array(items.length).fill(0);
-  return { lines, kashidaByItemIndex, fontScale: 1 };
+  return { lines, kashidaByItemIndex, fontScale: 1, slots: null };
+}
+
+/**
+ * Determine whether a page has a precomputed 15-line Madinah Mushaf layout (pages 3..604, including multi-surah pages).
+ * @param {number} pageNumber
+ * @returns {boolean}
+ */
+export function hasPrecomputedMushafLayout(pageNumber) {
+  const num = Number(pageNumber);
+  return Number.isInteger(num) && num >= 3 && Boolean(precomputedMushafLines[String(num)]);
 }
 
 /**

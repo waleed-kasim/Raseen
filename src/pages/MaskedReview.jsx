@@ -23,7 +23,7 @@ import { useVoiceRecitation } from '../regions/useVoiceRecitation'
 import { buildTilawaTargets, refineTilawaTargetsByMaskedState } from '../services/tilawaWordMap'
 import { calibrateVoiceWeights } from '../services/tilawaMistakes'
 import { recordRatingHistory } from '../services/statsService'
-import { applyKashidaToWord, getOpeningMushafLayout, getPrecomputedMushafLayout, isStandardMushafPage, measureArabicVisualWidth } from '../core/mushafLayout'
+import { applyKashidaToWord, getOpeningMushafLayout, getPrecomputedMushafLayout, hasPrecomputedMushafLayout, isStandardMushafPage, measureArabicVisualWidth } from '../core/mushafLayout'
 import MushafScaledFrame from '../components/ui/MushafScaledFrame'
 import quranWordWeights from '../data/quran_word_weights.json'
 import { THEMES_DATA } from '../data/themes'
@@ -1311,7 +1311,156 @@ const MaskedReview = ({ onBack, showToast }) => {
 
                 {/* Wrap layout content in a scrollable card-body for twopage mode */}
                 <div className={isTwoPage ? "card-body p-2 p-md-3 flex-grow-1" : ""}>
-                    {chunks.map((chunk, chunkIdx) => {
+                    {hasMultipleChunks && hasPrecomputedMushafLayout(pageData.pageNumber) ? (() => {
+                        const pageWords = isInteractive
+                            ? words
+                            : (pageData.words || words.filter(w => !w.pageNumber || w.pageNumber === pageData.pageNumber))
+                        const allEntries = []
+                        for (const chunk of chunks) {
+                            if (chunk.isMemorized) {
+                                pageWords.forEach((word, idx) => {
+                                    const wSurahId = parseInt(word.id.split('_')[0])
+                                    const belongs = wSurahId === chunk.surahId && chunk.ayahs.some(a => a.number === word.ayahNumber)
+                                    if (!belongs) return
+                                    const isSelected = selectedWordIds.has(word.id)
+                                    const wordAnns = isInteractive ? (annotationsByWordId.get(word.id) || []) : []
+                                    const isAnchor = isInteractive && mobileAnchor === word.id
+                                    const hasDifficultyHigh = wordAnns.some(a => a.difficulty === 'high')
+                                    const hasDifficultyMedium = wordAnns.some(a => a.difficulty === 'medium')
+                                    const hasReflection = wordAnns.some(a => a.reflection)
+                                    const hasNote = wordAnns.some(a => a.notes)
+                                    const mutashabihahInfo = mutashabihahByWordId.get(word.id) || null
+                                    const hasMutashabihah = !word.isMasked && !!mutashabihahInfo
+                                    const voiceKey = voice.wordIdToKey.get(word.id) || null
+                                    const voiceMark = voiceKey ? voice.marksByKey?.[voiceKey] : null
+                                    const voiceClasses = [
+                                        voiceKey && voice.currentKey === voiceKey ? 'interactive-word--voice-current' : '',
+                                        voiceMark?.state === 'confirmed' ? 'interactive-word--voice-confirmed' : '',
+                                        voiceMark?.state === 'suspected' ? 'interactive-word--voice-suspected' : '',
+                                        voiceMark?.errorClass ? `interactive-word--voice-class-${voiceMark.errorClass}` : '',
+                                        word.isMasked && nextWaitingWordId === word.id ? 'masked-word--voice-waiting' : '',
+                                    ].filter(Boolean).join(' ')
+
+                                    allEntries.push({
+                                        text: word.isMasked ? '' : word.text,
+                                        isMasked: word.isMasked,
+                                        weight: wordWeightsById.get(word.id) ?? measureArabicVisualWidth(word.text, word.isEndOfAyah),
+                                        renderNode: (kCount = 0) => {
+                                            const displayWordText = getCachedKashidaText(word.id, word.text, kCount)
+                                            return (
+                                                <span key={word.id} style={{ display: 'inline' }}>
+                                                    <span style={{ position: 'relative' }} className="masked-word-item" data-word-index={idx}>
+                                                        {word.isMasked ? (
+                                                            <span
+                                                                id={`masked-review-word-${word.id}`}
+                                                                className={`masked-word ${voiceClasses}`}
+                                                                onClick={(e) => isInteractive ? handleWordClick(word.id, e) : null}
+                                                            >
+                                                                {displayWordText}
+                                                            </span>
+                                                        ) : (
+                                                            <span
+                                                                id={`masked-review-word-${word.id}`}
+                                                                className={`visible-word ${isSelected ? 'word-selected' : ''} ${isAnchor ? 'word-anchor' : ''} ${hasDifficultyHigh ? 'word-difficulty-high' : ''} ${hasDifficultyMedium ? 'word-difficulty-medium' : ''} ${hasReflection ? 'word-has-reflection' : ''} ${hasNote ? 'word-has-note' : ''} ${hasMutashabihah ? 'word-has-mutashabihah' : ''} ${voiceClasses}`}
+                                                                data-word-id={word.id}
+                                                                data-word-index={idx}
+                                                                onClick={(e) => isInteractive ? handleWordClick(word.id, e) : null}
+                                                                onMouseEnter={(e) => {
+                                                                    if (wordAnns.length > 0) handleWordHover(word.id, e, wordAnns)
+                                                                }}
+                                                                onMouseLeave={handleMouseLeave}
+                                                            >
+                                                                {displayWordText}
+                                                            </span>
+                                                        )}
+                                                        {word.isEndOfAyah && (
+                                                            <AyahSeparator
+                                                                key={`ayah-${word.ayahNumber}`}
+                                                                number={word.ayahNumber}
+                                                                className="mx-2"
+                                                                style={{ cursor: isInteractive ? 'pointer' : 'default' }}
+                                                                onClick={() => isInteractive ? handleAyahReveal(word.ayahNumber, pageData.pageNumber) : null}
+                                                            />
+                                                        )}
+                                                    </span>
+                                                    {' '}
+                                                </span>
+                                            )
+                                        },
+                                    })
+                                })
+                            } else {
+                                const sortedAyahs = [...(chunk.ayahs || [])].sort((a, b) => a.number - b.number)
+                                for (const ayah of sortedAyahs) {
+                                    const rawWords = String(ayah.text || '').trim().split(/\s+/).filter(Boolean)
+                                    rawWords.forEach((wText, wIdx) => {
+                                        const isEnd = wIdx === rawWords.length - 1
+                                        const uId = `blur_${chunk.surahId}_${ayah.number}_${wIdx}`
+                                        allEntries.push({
+                                            text: wText,
+                                            isMasked: false,
+                                            weight: measureArabicVisualWidth(wText, isEnd),
+                                            renderNode: (kCount = 0) => {
+                                                const displayWordText = getCachedKashidaText(uId, wText, kCount)
+                                                return (
+                                                    <span key={uId} style={{ display: 'inline', filter: 'blur(4px)', opacity: 0.45, pointerEvents: 'none', userSelect: 'none' }}>
+                                                        <span>{displayWordText}</span>
+                                                        {isEnd && <AyahSeparator number={ayah.number} className="mx-2" />}
+                                                        {' '}
+                                                    </span>
+                                                )
+                                            },
+                                        })
+                                    })
+                                }
+                            }
+                        }
+
+                        const indexedEntries = allEntries.map((u, gIdx) => ({ ...u, globalIdx: gIdx }))
+                        const { lines: mushafLines, kashidaByItemIndex, fontScale, slots } = getPrecomputedMushafLayout(
+                            indexedEntries,
+                            pageData.pageNumber,
+                            (u) => u.weight,
+                            selectedFont
+                        )
+                        return (
+                            <div className={isTwoPage ? '' : 'card-body p-3 p-md-4'}>
+                                <div className="quran-text" style={{ fontSize: mode === 'twopage' ? undefined : '1.4rem', lineHeight: '2.5', fontFamily: selectedFont }}>
+                                    <MushafScaledFrame fontScale={fontScale}>
+                                        {Array.isArray(slots) ? slots.map((slot, lIdx) => {
+                                            if (slot.kind === 'surah') {
+                                                return (
+                                                    <div key={lIdx} className="mushaf-line mushaf-line--special">
+                                                        <SurahDivider surahName={slot.surahName} />
+                                                        {slot.withBismillah && <Bismillah />}
+                                                    </div>
+                                                )
+                                            }
+                                            if (slot.kind === 'bismillah') {
+                                                return (
+                                                    <div key={lIdx} className="mushaf-line mushaf-line--special">
+                                                        <Bismillah />
+                                                    </div>
+                                                )
+                                            }
+                                            if (slot.kind === 'empty') {
+                                                return <div key={lIdx} className="mushaf-line" aria-hidden="true" />
+                                            }
+                                            return (
+                                                <div key={lIdx} className="mushaf-line">
+                                                    {(mushafLines[lIdx] || []).map((u) => u.renderNode(kashidaByItemIndex[u.globalIdx] || 0))}
+                                                </div>
+                                            )
+                                        }) : mushafLines.map((lineItems, lIdx) => (
+                                            <div key={lIdx} className="mushaf-line">
+                                                {lineItems.map((u) => u.renderNode(kashidaByItemIndex[u.globalIdx] || 0))}
+                                            </div>
+                                        ))}
+                                    </MushafScaledFrame>
+                                </div>
+                            </div>
+                        )
+                    })() : chunks.map((chunk, chunkIdx) => {
                         const isSurahStart = chunk.ayahs && chunk.ayahs.some(a => a.number === 1)
                         const showBismillah = isSurahStart && chunk.surahId !== 9 && chunk.surahId !== 1
                         const showDivider = isSurahStart || (chunkIdx > 0 && hasMultipleChunks)
