@@ -1294,8 +1294,19 @@ export function createTilawaController(options = {}) {
 
         const summary = summarizeVoiceMistakes(checkerById);
         const fluency = buildFluencySnapshot();
-        const revealedKeys = highWaterMarkIdx >= 0
-          ? activeOrderedKeys.slice(0, highWaterMarkIdx + 1)
+        let revealEndIdx = highWaterMarkIdx;
+        for (const ev of summary.confirmedEvents) {
+          const kIdx = ev.key ? activeKeyOrder.get(ev.key) : undefined;
+          if (typeof kIdx === 'number' && kIdx > revealEndIdx) revealEndIdx = kIdx;
+          if (Array.isArray(ev.spanKeys)) {
+            for (const sk of ev.spanKeys) {
+              const sIdx = activeKeyOrder.get(sk);
+              if (typeof sIdx === 'number' && sIdx > revealEndIdx) revealEndIdx = sIdx;
+            }
+          }
+        }
+        const revealedKeys = revealEndIdx >= 0
+          ? activeOrderedKeys.slice(0, revealEndIdx + 1)
           : [];
         const report = {
           sessionId: session?.id || `acc-${Date.now()}`,

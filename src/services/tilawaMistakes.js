@@ -65,13 +65,15 @@ export function applyVoiceCheckerEvent(current, event, allowedKeys = null) {
     ? event.errorClass
     : 'wrong_word';
 
+  const existing = prev[id];
   const rawKey = toTilawaWordKey(event.location);
-  const key = rawKey && (!allowedKeys || allowedKeys.has(rawKey)) ? rawKey : null;
+  const key = rawKey || null;
   const spanKeys = Array.isArray(event.spanKeys) && event.spanKeys.length > 0
     ? event.spanKeys.filter((k) => !allowedKeys || allowedKeys.has(k))
     : null;
-
-  const existing = prev[id];
+  const expected = typeof event.expected === 'string' && event.expected.trim()
+    ? event.expected.trim()
+    : (existing?.expected || null);
   if (
     existing &&
     existing.state === state &&
@@ -89,6 +91,7 @@ export function applyVoiceCheckerEvent(current, event, allowedKeys = null) {
       state,
       errorClass,
       key,
+      expected,
       spanKeys: spanKeys || existing?.spanKeys || null,
       occurrence: event.occurrence ?? null,
       timeMs: typeof event.timeMs === 'number' ? event.timeMs : null,

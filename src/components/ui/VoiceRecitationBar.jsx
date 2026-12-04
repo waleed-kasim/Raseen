@@ -332,7 +332,10 @@ export default function VoiceRecitationBar({
       {!isListening && !isPreparing && confirmedEvents.length > 0 && typeof onDismissMistakeById === 'function' && (
         <div id={`${prefix}-voice-mistake-list`} className="voice-recitation-bar__mistake-list" aria-label="الأخطاء المسجلة — اضغط على أي خطأ لرفضه">
           {confirmedEvents.map((ev, idx) => {
-            const wordText = (ev.key && keyToWordText?.get(ev.key)) || '';
+            const wordText =
+              (ev.key && keyToWordText?.get(ev.key)) ||
+              (ev.expected ? String(ev.expected).trim().split(/\s+/)[0] : '') ||
+              '';
             const ayahPart = ev.key ? ev.key.split(':')[1] : '';
             const clsLabel = ERROR_CLASS_SHORT[ev.errorClass] || 'خطأ';
             const label = wordText
