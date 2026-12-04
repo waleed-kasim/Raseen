@@ -16,6 +16,7 @@
 - Redesigned review header into a single compact unified bar (`VoiceRecitationButton` + conditional active `VoiceRecitationBar` tray)
 - Documented attribution (`@tilawa/core` by `yazinsai`, MIT + CC BY 4.0) and release notes in `README.md`
 - Released v0.0.4 (`package.json`, `docs/versions docs/release_report_0_0_4.md`): circular opening pages 1–2, Day Mushaf Paper theme, two-page isolation, on-demand voice loading, Smart Discovery prefix reveal, passed-region error suppression, dismiss-latest-mistake button, and GitHub Pages + `quranraseen.online` custom domain workflow (`tilawa-contract.test.mjs` 22/22 PASS)
+- Released v0.0.4.1 (`package.json`, `docs/versions docs/release_report_0_0_4_1.md`): mobile `lite` tier + cache eviction, `coi-serviceworker` multi-thread WASM on GitHub Pages, lazy background prewarm + live loading bar, zero-rerender `VoiceMicMeter`, memoized annotations/weights/Kashida/Mutashabihat, acquiring-state continuity, and masked-word click fix (`tilawa-contract.test.mjs` 22/22 PASS)
 
 ## In-Flight
 - None

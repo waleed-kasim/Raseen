@@ -37,7 +37,7 @@ export function prewarmTilawaInBackground() {
     if (sharedEngine.tilawaInstance || sharedEngine.preparePromise) return;
     await evictFullModelCacheOnMobile();
     const ctrl = createTilawaController();
-    ctrl.prepare({ tier: getTilawaTier() }).catch(() => {});
+    ctrl.prepare({ tier: getTilawaTier() }).catch(() => { });
   };
 
   if (typeof window.requestIdleCallback === 'function') {
@@ -125,11 +125,11 @@ export function prepareTilawaMicrophone() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;
     const context = new AudioCtx();
-    void context.resume().catch(() => {});
+    void context.resume().catch(() => { });
     const stream = navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
-    stream.catch(() => {});
+    stream.catch(() => { });
     let released = false;
     return {
       context,
@@ -137,8 +137,8 @@ export function prepareTilawaMicrophone() {
       release() {
         if (released) return;
         released = true;
-        void stream.then((s) => s.getTracks().forEach((t) => t.stop()), () => {});
-        void context.close().catch(() => {});
+        void stream.then((s) => s.getTracks().forEach((t) => t.stop()), () => { });
+        void context.close().catch(() => { });
       },
     };
   } catch {
@@ -266,7 +266,7 @@ export function createTilawaController(options = {}) {
     }
   };
   const subscribeMicLevel = (fn) => {
-    if (typeof fn !== 'function') return () => {};
+    if (typeof fn !== 'function') return () => { };
     micLevelListeners.add(fn);
     return () => micLevelListeners.delete(fn);
   };

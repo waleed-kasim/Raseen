@@ -1,7 +1,7 @@
 {
   "name": "raseen",
   "private": true,
-  "version": "0.0.4",
+  "version": "0.0.4-1",
   "type": "module",
   "description": "Smart Quran Memorization and Revision Tool (Raseen)",
   "author": "User",
