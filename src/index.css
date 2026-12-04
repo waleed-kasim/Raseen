@@ -2843,12 +2843,48 @@ textarea *,
   border-top: 1px solid rgba(212, 175, 55, 0.3) !important;
   border-right: 1px solid rgba(212, 175, 55, 0.3) !important;
   border-bottom: 1px solid rgba(212, 175, 55, 0.3) !important;
+  box-shadow:
+    inset -8px 0 14px -10px rgba(0, 0, 0, 0.28),
+    3px 0 0 -1px rgba(22, 28, 42, 0.88),
+    4px 0 0 -1px rgba(212, 175, 55, 0.14),
+    7px 0 0 -2px rgba(18, 23, 35, 0.8),
+    8px 0 0 -2px rgba(212, 175, 55, 0.09),
+    11px 0 0 -3px rgba(14, 18, 28, 0.7),
+    12px 0 0 -3px rgba(212, 175, 55, 0.05) !important;
 }
 .book-page-left .two-page-card {
   border-radius: 10px 0 0 10px !important;
   border-top: 1px solid rgba(212, 175, 55, 0.3) !important;
   border-left: 1px solid rgba(212, 175, 55, 0.3) !important;
   border-bottom: 1px solid rgba(212, 175, 55, 0.3) !important;
+  box-shadow:
+    inset 8px 0 14px -10px rgba(0, 0, 0, 0.28),
+    -3px 0 0 -1px rgba(22, 28, 42, 0.88),
+    -4px 0 0 -1px rgba(212, 175, 55, 0.14),
+    -7px 0 0 -2px rgba(18, 23, 35, 0.8),
+    -8px 0 0 -2px rgba(212, 175, 55, 0.09),
+    -11px 0 0 -3px rgba(14, 18, 28, 0.7),
+    -12px 0 0 -3px rgba(212, 175, 55, 0.05) !important;
+}
+.mushaf-day-mode .book-page-right .two-page-card {
+  box-shadow:
+    inset -8px 0 14px -10px rgba(92, 68, 32, 0.12),
+    3px 0 0 -1px rgba(242, 233, 214, 0.92),
+    4px 0 0 -1px rgba(168, 138, 86, 0.24),
+    7px 0 0 -2px rgba(232, 221, 198, 0.84),
+    8px 0 0 -2px rgba(168, 138, 86, 0.16),
+    11px 0 0 -3px rgba(220, 207, 182, 0.72),
+    12px 0 0 -3px rgba(168, 138, 86, 0.1) !important;
+}
+.mushaf-day-mode .book-page-left .two-page-card {
+  box-shadow:
+    inset 8px 0 14px -10px rgba(92, 68, 32, 0.12),
+    -3px 0 0 -1px rgba(242, 233, 214, 0.92),
+    -4px 0 0 -1px rgba(168, 138, 86, 0.24),
+    -7px 0 0 -2px rgba(232, 221, 198, 0.84),
+    -8px 0 0 -2px rgba(168, 138, 86, 0.16),
+    -11px 0 0 -3px rgba(220, 207, 182, 0.72),
+    -12px 0 0 -3px rgba(168, 138, 86, 0.1) !important;
 }
 
 /* Unified book border handled directly on spread cards so full scrolled height stays bordered */
