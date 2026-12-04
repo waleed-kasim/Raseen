@@ -10,6 +10,7 @@ import MaskedReview from './pages/MaskedReview'
 import RegularReview from './pages/RegularReview'
 import ToastNotification from './components/ui/ToastNotification'
 import { StorageService } from './services/storage'
+import { prewarmTilawaInBackground } from './services/tilawaService'
 
 import FirstTimeModal from './components/ui/FirstTimeModal'
 import mutashabihatVerses from './data/mutashabihat_verses.json'
@@ -43,6 +44,7 @@ function App() {
       }
 
       setIsLoading(false)
+      prewarmTilawaInBackground()
     }
     loadData()
   }, [])

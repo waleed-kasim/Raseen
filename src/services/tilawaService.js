@@ -12,13 +12,39 @@ export const TILAWA_ORT_VERSION = '1.30.0';
 let cachedReferenceIndex = null;
 let cachedReferencePromise = null;
 
-// Shared singleton engine across review pages so navigating never reloads the 68MB ONNX model
+// Shared singleton engine across review pages so navigating never reloads the ONNX model
 const sharedEngine = {
   tilawaInstance: null,
   preparedTier: null,
   referenceIndex: null,
   preparePromise: null,
+  progress: 0,
+  loadingStage: null,
+  progressListeners: new Set(),
 };
+let backgroundPrewarmScheduled = false;
+
+/**
+ * Lazily download and warm up the Tilawa voice engine in the background after app boot
+ * without blocking initial render or user interaction.
+ */
+export function prewarmTilawaInBackground() {
+  if (typeof window === 'undefined') return;
+  if (backgroundPrewarmScheduled || sharedEngine.tilawaInstance || sharedEngine.preparePromise) return;
+  backgroundPrewarmScheduled = true;
+
+  const run = () => {
+    if (sharedEngine.tilawaInstance || sharedEngine.preparePromise) return;
+    const ctrl = createTilawaController();
+    ctrl.prepare({ tier: getTilawaTier() }).catch(() => {});
+  };
+
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(run, { timeout: 2000 });
+  } else {
+    window.setTimeout(run, 1200);
+  }
+}
 
 /**
  * Detect whether the current browser is a mobile/tablet or low-memory device
@@ -567,15 +593,27 @@ export function createTilawaController(options = {}) {
       await cleanupCapture();
 
       if (useShared && sharedEngine.preparePromise) {
-        emit({ phase: 'preparing', tier: requestedTier, progress: 0.25, errorCode: null });
+        emit({
+          phase: 'preparing',
+          tier: requestedTier,
+          progress: sharedEngine.progress || 0,
+          loadingStage: sharedEngine.loadingStage || 'model',
+          errorCode: null,
+        });
+        const onSharedProgress = (p) => {
+          if (generation === myGen) emit(p);
+        };
+        sharedEngine.progressListeners.add(onSharedProgress);
         try {
           await sharedEngine.preparePromise;
         } catch {
           // Fall through to retry if previous prepare failed
+        } finally {
+          sharedEngine.progressListeners.delete(onSharedProgress);
         }
         const refreshed = getEngine();
         if (refreshed.tilawaInstance && refreshed.preparedTier === requestedTier && refreshed.referenceIndex) {
-          emit({ phase: 'ready', tier: requestedTier, progress: 1, errorCode: null });
+          emit({ phase: 'ready', tier: requestedTier, progress: 1, loadingStage: null, errorCode: null });
           return;
         }
       }
@@ -604,10 +642,18 @@ export function createTilawaController(options = {}) {
             wasmPaths,
             providers: ['wasm'],
             onProgress: (p) => {
-              if (generation !== myGen) return;
               const frac = typeof p?.fraction === 'number' ? Math.max(0, Math.min(1, p.fraction)) : 0;
               const stage = p?.stage === 'warmup' ? 'warmup' : 'model';
-              emit({ progress: frac, loadingStage: stage });
+              if (useShared) {
+                sharedEngine.progress = frac;
+                sharedEngine.loadingStage = stage;
+                for (const listener of sharedEngine.progressListeners) {
+                  listener({ progress: frac, loadingStage: stage });
+                }
+              }
+              if (generation === myGen) {
+                emit({ progress: frac, loadingStage: stage });
+              }
             },
           }),
           loadReferenceFn(assetBase),
