@@ -1,36 +1,35 @@
-# تقرير التحديث الفرعي 0.0.4.1 — Raseen v0.0.4.1 Release Report
+# تقرير التحديث 0.0.4.1 — Raseen v0.0.4.1
 
-**تاريخ الإصدار / Release Date:** 2026-12-04  
-**نوع التحديث / Release Type:** Maintenance & Mobile Performance Patch (`0.0.4` → `0.0.4.1`)  
-**الموقع الرسمي / Live Web App:** https://quranraseen.online
-
----
-
-## ملخص التحديث (Summary)
-
-تحديث فرعي مخصص لمعالجة الأداء على الهواتف الذكية، وتحسين سلاسة التسميع الصوتي واستمراريته، وتفعيل تعدد الأنوية على استضافة الويب في GitHub Pages، إلى جانب إصلاح عدد من المشكلات العملية أثناء المراجعة.
+**تاريخ الإصدار:** 2026-12-04  
+**الإصدار:** `0.0.4` → **`0.0.4.1`**  
+**الموقع:** https://quranraseen.online
 
 ---
 
-## أبرز التحسينات والإصلاحات (Changes)
+## ملخص التحديث
 
-### 1. أداء الهواتف وتفعيل تعدد الأنوية على الويب
-- **تفعيل `Cross-Origin Isolation` على GitHub Pages (`public/coi-serviceworker.js`):** حقن ترويستي `COOP` و`COEP: credentialless` محلياً عبر Service Worker لفتح `SharedArrayBuffer` وتشغيل `onnxruntime-web` على **2–4 أنوية** في الهواتف والأجهزة المدعومة.
-- **النسخة المخففة تلقائياً على الهواتف:** فرض النموذج الخفيف `lite` (`25 MB`) على الهواتف والأجهزة اللوحية، وحذف أي نسخ كاملة (`full` / `68 MB`) مخزّنة مسبقاً في `Cache API` على الهاتف تلقائياً.
-- **تحميل كسول في الخلفية + شريط تقدم واضح:** بدء تحميل محرك الصوت في الخلفية بعد استقرار الواجهة (`requestIdleCallback`) بدون تجميد الصفحة، مع ربط نسبة التقدم الحية بشريط تحميل واضح عند بدء التسميع.
-
-### 2. تقليل إعادة الرسم والمعالجة في صفحة المراجعة
-- **عزل مؤشر الميكروفون (`VoiceMicMeter`):** فصل تحديثات مستوى الصوت عن حالة صفحة المراجعة بالكامل، بحيث تتحرك أشرطة الميكروفون دون إعادة رسم كلمات المصحف.
-- **تخزين مسبق داخل المراجعة الذكية (`MaskedReview`):** فهرسة التعليقات (`annotationsByWordId`)، وأوزان الكلمات (`wordWeightsById`)، والمتشابهات (`mutashabihahByWordId`)، ونصوص الكشيدة المركّبة (`getCachedKashidaText`) لتجنب إعادة حسابها مع كل تحديث.
-- **تخفيف رسوميات الهاتف:** تعطيل تأثيرات `backdrop-filter: blur` الثقيلة على الشاشات الصغيرة (`<= 768px`).
-
-### 3. استمرارية التسميع وإصلاحات التفاعل
-- **التقاط الميكروفون مع لمسة المستخدم (`prepareTilawaMicrophone`):** حل مشكلة تعليق `AudioContext` على متصفحات الهاتف (iOS/Android) عند بدء التسميع لأول مرة.
-- **تفضيل استمرارية القارئ:** قبول التقدم المتسلسل السريع أثناء مرحلة `acquiring` وسد الفجوات القصيرة (`1..4` كلمات) تلقائياً ما لم يكن هناك خطأ مؤكد، وعدم إيقاف الكشف بسبب حالة الشك المؤقتة.
-- **إصلاح قلتش الكشف اليدوي:** الضغط على كلمة مخفية يكشف الكلمة وحدها فقط دون فتح نافذة المتشابهات تلقائياً.
+تحديث فرعي يركز على تحسين الأداء على الهواتف الذكية، وتسريع استجابة التسميع الصوتي واستمراريته، وتقليل إعادة رسم الصفحة أثناء القراءة، مع إصلاح مشكلة فتح نافذة المتشابهات عند كشف كلمة مخفية.
 
 ---
 
-## التحقق (Verification)
-- `node --test scripts/tilawa-contract.test.mjs`: **22 / 22** اختبار ناجح.
-- `eslint --max-warnings 0` على ملفات خدمة الصوت والواجهة: **0 أخطاء / 0 تحذيرات**.
+## ما تم إنجازه
+
+### تحسين الأداء على الهواتف والويب
+- **تعدد الأنوية على استضافة الويب:** تفعيل العزل الأمني المطلوب في المتصفح ليتمكن محرك الصوت من استخدام أكثر من نواة معالجة على الأجهزة المدعومة بدل العمل بنواة واحدة.
+- **النسخة المخففة للهواتف:** اعتماد النموذج الخفيف تلقائياً على الهواتف والأجهزة اللوحية، وحذف النسخة الكاملة المخزّنة مسبقاً في المتصفح تلقائياً لتحرير المساحة وتسريع المعالجة.
+- **تحميل في الخلفية وشريط تقدم واضح:** يبدأ تجهيز خدمة الصوت في الخلفية بعد فتح الموقع دون إبطاء الواجهة، مع عرض نسبة التحميل للمستخدم عند بدء التسميع.
+- **منع إعادة رسم الصفحة:** فصل مؤشر صوت الميكروفون عن صفحة المصحف، وتخزين بيانات الكلمات والأوزان والمتشابهات مسبقاً، وتخفيف تأثيرات التمويه البصرية على الشاشات الصغيرة.
+
+### التسميع الصوتي والمراجعة
+- **الميكروفون على متصفحات الهاتف:** فتح الميكروفون لحظة ضغط الزر مباشرة حتى لا تمنع متصفحات الهاتف التقاط الصوت.
+- **استمرارية القارئ:** تسريع كشف الكلمات المتتالية أثناء التلاوة وسد الفجوات القصيرة بين الكلمات المقروءة دون تجميد الكشف عند التردد البسيط.
+- **إصلاح الكشف اليدوي:** الضغط على كلمة مخفية يكشف الكلمة وحدها فقط، وتُفتح المتشابهات فقط عند الضغط على كلمة مكشوفة مسبقاً.
+
+---
+
+## Release Notes (English)
+
+- **Multi-Core Web Support & Mobile Lite Mode:** Enabled browser cross-origin isolation for multi-threaded WASM audio inference on GitHub Pages, enforced the lighter voice model on phones/tablets, and automatically cleared previously cached full models on mobile devices.
+- **Background Preloading & Progress Bar:** Voice assets now preload quietly in the background after app startup, with a clear progress indicator if started before preloading finishes.
+- **Reduced Page Re-renders:** Isolated the mic level meter from the Mushaf page, cached word weights/layout lookups, and disabled heavy blur effects on mobile screens.
+- **Mobile Mic & Recitation Continuity:** Captured microphone permissions synchronously on tap for iOS/Android compatibility, improved sequential word reveal responsiveness, and fixed masked words opening the Mutashabihat modal on first tap.
