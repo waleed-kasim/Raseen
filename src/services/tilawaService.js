@@ -672,24 +672,35 @@ export function createTilawaController(options = {}) {
       }
 
       let checkerEv = ev;
-      if (isPassageSkip && typeof errIdx === 'number' && activeOrderedKeys.length > errIdx) {
-        let spanEndIdx = errIdx;
-        let foundNextRecited = -1;
-        for (let i = errIdx + 1; i < activeOrderedKeys.length; i += 1) {
-          if (recitedIndices.has(i)) {
-            foundNextRecited = i;
-            break;
+      if ((isPassageSkip || ev.errorClass === 'omitted_word') && typeof errIdx === 'number' && activeOrderedKeys.length > errIdx) {
+        const expectedTokens = typeof ev.expected === 'string'
+          ? ev.expected.trim().split(/\s+/).filter(Boolean)
+          : [];
+        if (expectedTokens.length > 1) {
+          const spanEndIdx = Math.min(activeOrderedKeys.length - 1, errIdx + expectedTokens.length - 1);
+          checkerEv = {
+            ...ev,
+            spanKeys: activeOrderedKeys.slice(errIdx, spanEndIdx + 1),
+          };
+        } else if (isPassageSkip) {
+          let spanEndIdx = errIdx;
+          let foundNextRecited = -1;
+          for (let i = errIdx + 1; i < activeOrderedKeys.length; i += 1) {
+            if (recitedIndices.has(i)) {
+              foundNextRecited = i;
+              break;
+            }
           }
+          if (foundNextRecited > errIdx) {
+            spanEndIdx = foundNextRecited - 1;
+          } else if (highWaterMarkIdx > errIdx) {
+            spanEndIdx = highWaterMarkIdx;
+          }
+          checkerEv = {
+            ...ev,
+            spanKeys: activeOrderedKeys.slice(errIdx, spanEndIdx + 1),
+          };
         }
-        if (foundNextRecited > errIdx) {
-          spanEndIdx = foundNextRecited - 1;
-        } else if (highWaterMarkIdx > errIdx) {
-          spanEndIdx = highWaterMarkIdx;
-        }
-        checkerEv = {
-          ...ev,
-          spanKeys: activeOrderedKeys.slice(errIdx, spanEndIdx + 1),
-        };
       }
 
       const prevEntry = ev.id ? checkerById[String(ev.id)] : null;

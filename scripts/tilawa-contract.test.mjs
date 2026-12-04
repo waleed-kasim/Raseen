@@ -663,6 +663,7 @@ test('createTilawaController still records skipped_passage when jumping forward 
       state: 'confirmed',
       errorClass: 'skipped_passage',
       location: { surah: 1, ayah: 2, word: 1 },
+      expected: 'الحمد لله رب العالمين',
       timeMs: 3200,
     });
 
