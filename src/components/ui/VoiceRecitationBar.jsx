@@ -343,7 +343,7 @@ export default function VoiceRecitationBar({
                 key={ev.id || `${ev.key}-${idx}`}
                 id={`${prefix}-voice-mistake-item-${idx}`}
                 type="button"
-                className="voice-recitation-bar__mistake-chip"
+                className={`voice-recitation-bar__mistake-chip voice-recitation-bar__mistake-chip--${ev.errorClass || 'wrong_word'}`}
                 onClick={() => onDismissMistakeById(ev.id)}
                 title={`رفض هذا الخطأ: ${label}`}
               >

@@ -67,13 +67,17 @@ export function applyVoiceCheckerEvent(current, event, allowedKeys = null) {
 
   const rawKey = toTilawaWordKey(event.location);
   const key = rawKey && (!allowedKeys || allowedKeys.has(rawKey)) ? rawKey : null;
+  const spanKeys = Array.isArray(event.spanKeys) && event.spanKeys.length > 0
+    ? event.spanKeys.filter((k) => !allowedKeys || allowedKeys.has(k))
+    : null;
 
   const existing = prev[id];
   if (
     existing &&
     existing.state === state &&
     existing.errorClass === errorClass &&
-    existing.key === key
+    existing.key === key &&
+    JSON.stringify(existing.spanKeys || null) === JSON.stringify(spanKeys || existing?.spanKeys || null)
   ) {
     return prev;
   }
@@ -85,6 +89,7 @@ export function applyVoiceCheckerEvent(current, event, allowedKeys = null) {
       state,
       errorClass,
       key,
+      spanKeys: spanKeys || existing?.spanKeys || null,
       occurrence: event.occurrence ?? null,
       timeMs: typeof event.timeMs === 'number' ? event.timeMs : null,
     },
@@ -230,9 +235,12 @@ export function summarizeVoiceMistakes(checkerById) {
         countsByClass[entry.errorClass] += 1;
       }
       confirmedEvents.push(entry);
-      if (entry.key) {
-        const existing = marksByKey[entry.key];
-        marksByKey[entry.key] = {
+      const keysToMark = Array.isArray(entry.spanKeys) && entry.spanKeys.length > 0
+        ? entry.spanKeys
+        : (entry.key ? [entry.key] : []);
+      for (const mk of keysToMark) {
+        const existing = marksByKey[mk];
+        marksByKey[mk] = {
           state: 'confirmed',
           errorClass: entry.errorClass,
           count: (existing?.count || 0) + 1,
@@ -240,12 +248,17 @@ export function summarizeVoiceMistakes(checkerById) {
       }
     } else if (entry.state === 'suspected') {
       suspectedCount += 1;
-      if (entry.key && (!marksByKey[entry.key] || marksByKey[entry.key].state !== 'confirmed')) {
-        marksByKey[entry.key] = {
-          state: 'suspected',
-          errorClass: entry.errorClass,
-          count: marksByKey[entry.key]?.count || 1,
-        };
+      const keysToMark = Array.isArray(entry.spanKeys) && entry.spanKeys.length > 0
+        ? entry.spanKeys
+        : (entry.key ? [entry.key] : []);
+      for (const mk of keysToMark) {
+        if (!marksByKey[mk] || marksByKey[mk].state !== 'confirmed') {
+          marksByKey[mk] = {
+            state: 'suspected',
+            errorClass: entry.errorClass,
+            count: marksByKey[mk]?.count || 1,
+          };
+        }
       }
     }
   }

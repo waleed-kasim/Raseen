@@ -671,8 +671,29 @@ export function createTilawaController(options = {}) {
         return;
       }
 
+      let checkerEv = ev;
+      if (isPassageSkip && typeof errIdx === 'number' && activeOrderedKeys.length > errIdx) {
+        let spanEndIdx = errIdx;
+        let foundNextRecited = -1;
+        for (let i = errIdx + 1; i < activeOrderedKeys.length; i += 1) {
+          if (recitedIndices.has(i)) {
+            foundNextRecited = i;
+            break;
+          }
+        }
+        if (foundNextRecited > errIdx) {
+          spanEndIdx = foundNextRecited - 1;
+        } else if (highWaterMarkIdx > errIdx) {
+          spanEndIdx = highWaterMarkIdx;
+        }
+        checkerEv = {
+          ...ev,
+          spanKeys: activeOrderedKeys.slice(errIdx, spanEndIdx + 1),
+        };
+      }
+
       const prevEntry = ev.id ? checkerById[String(ev.id)] : null;
-      const nextMap = applyVoiceCheckerEvent(checkerById, ev, activeAllowedKeys);
+      const nextMap = applyVoiceCheckerEvent(checkerById, checkerEv, activeAllowedKeys);
       if (nextMap !== checkerById) {
         checkerById = nextMap;
         let fluencyChanged = false;
@@ -965,7 +986,7 @@ export function createTilawaController(options = {}) {
           ctx = new AudioCtx();
         }
         if (ctx.state === 'suspended') {
-          await ctx.resume().catch(() => {});
+          await ctx.resume().catch(() => { });
         }
         const workletCode = 'registerProcessor("raseen-acc-tap", class extends AudioWorkletProcessor { process(inputs) { const c = inputs[0] && inputs[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; } });';
         const blobUrl = URL.createObjectURL(new Blob([workletCode], { type: 'application/javascript' }));
@@ -1019,7 +1040,7 @@ export function createTilawaController(options = {}) {
           stop: async () => {
             tap.port.onmessage = null;
             stream.getTracks().forEach((t) => t.stop());
-            await ctx.close().catch(() => {});
+            await ctx.close().catch(() => { });
             if (pendingChunk.length > 0 && totalOutSamples < MAX_SAMPLES) {
               chunks.push(new Float32Array(pendingChunk));
             }
@@ -1036,7 +1057,7 @@ export function createTilawaController(options = {}) {
           pendingPreparedMic = null;
           const accMic = await startBufferedMicCapture(preparedForAcc, makeOnLevel());
           if (generation !== myGen) {
-            await accMic.stop().catch(() => {});
+            await accMic.stop().catch(() => { });
             return;
           }
           activeAccuracyCapture = {
@@ -1262,6 +1283,9 @@ export function createTilawaController(options = {}) {
 
         const summary = summarizeVoiceMistakes(checkerById);
         const fluency = buildFluencySnapshot();
+        const revealedKeys = highWaterMarkIdx >= 0
+          ? activeOrderedKeys.slice(0, highWaterMarkIdx + 1)
+          : [];
         const report = {
           sessionId: session?.id || `acc-${Date.now()}`,
           targetId: chosen.target.targetId,
@@ -1269,6 +1293,7 @@ export function createTilawaController(options = {}) {
           mode: 'accuracy',
           status: 'completed',
           reason,
+          revealedKeys,
           checkerById: { ...checkerById },
           summary,
           fluency,

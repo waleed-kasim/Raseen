@@ -669,6 +669,10 @@ test('createTilawaController still records skipped_passage when jumping forward 
     const summary = controller.getSnapshot().summary;
     assert.equal(summary.confirmedCount, 1);
     assert.equal(summary.countsByClass.skipped_passage, 1);
+    assert.equal(summary.marksByKey['1:2:1']?.errorClass, 'skipped_passage');
+    assert.equal(summary.marksByKey['1:2:2']?.errorClass, 'skipped_passage');
+    assert.equal(summary.marksByKey['1:2:3']?.errorClass, 'skipped_passage');
+    assert.equal(summary.marksByKey['1:2:4']?.errorClass, 'skipped_passage');
   } finally {
     await controller.stop('user');
     await controller.dispose();

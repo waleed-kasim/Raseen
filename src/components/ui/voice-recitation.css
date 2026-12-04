@@ -264,6 +264,18 @@
   color: #fde68a;
 }
 
+.voice-recitation-bar__mistake-chip--omitted_word {
+  background: rgba(249, 115, 22, 0.18);
+  border-color: rgba(249, 115, 22, 0.5);
+  color: #fed7aa;
+}
+
+.voice-recitation-bar__mistake-chip--skipped_passage {
+  background: rgba(168, 85, 247, 0.2);
+  border-color: rgba(168, 85, 247, 0.55);
+  color: #e9d5ff;
+}
+
 .voice-recitation-bar__suggestion {
   display: inline-flex;
   align-items: center;
@@ -288,10 +300,26 @@
 }
 
 .interactive-word--voice-confirmed {
-  background: rgba(239, 68, 68, 0.3) !important;
+  background: rgba(239, 68, 68, 0.28) !important;
   border-bottom: 2px solid #ef4444 !important;
-  box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.55) !important;
   border-radius: 4px;
+}
+
+.interactive-word--voice-confirmed.interactive-word--voice-class-wrong_word {
+  background: rgba(239, 68, 68, 0.28) !important;
+  border-bottom: 2px solid #ef4444 !important;
+}
+
+.interactive-word--voice-confirmed.interactive-word--voice-class-omitted_word {
+  background: rgba(249, 115, 22, 0.24) !important;
+  border-bottom: 2px dashed #f97316 !important;
+}
+
+.interactive-word--voice-confirmed.interactive-word--voice-class-skipped_passage {
+  background: rgba(168, 85, 247, 0.24) !important;
+  border-top: 1px dashed rgba(192, 132, 252, 0.6) !important;
+  border-bottom: 2px solid #a855f7 !important;
+  border-radius: 3px;
 }
 
 /* 5-Level Recall & Hesitation Severity */

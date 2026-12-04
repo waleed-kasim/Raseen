@@ -380,7 +380,7 @@ const MaskedReview = ({ onBack, showToast }) => {
         enabled: status === 'playing' && !!page,
     })
 
-    // Reveal all target words once an Accuracy Mode post-recitation report completes
+    // Reveal only up to where the reciter actually reached when an Accuracy Mode report completes
     const lastAccuracyRevealRef = useRef(null)
     useEffect(() => {
         const rep = voice.lastReport
@@ -388,20 +388,31 @@ const MaskedReview = ({ onBack, showToast }) => {
         if (lastAccuracyRevealRef.current === rep.sessionId) return
         lastAccuracyRevealRef.current = rep.sessionId
 
-        const targetObj = voice.targets?.find(t => t.targetId === rep.targetId) || voice.selectedTarget
-        const activeWordIds = new Set((targetObj?.bindings || []).map(b => b.wordId))
-        if (activeWordIds.size === 0) return
+        const keysToReveal = new Set(Array.isArray(rep.revealedKeys) ? rep.revealedKeys : [])
+        for (const ev of (rep.summary?.confirmedEvents || [])) {
+            if (Array.isArray(ev.spanKeys)) {
+                ev.spanKeys.forEach((k) => keysToReveal.add(k))
+            } else if (ev.key) {
+                keysToReveal.add(ev.key)
+            }
+        }
+        const wordIdsToReveal = new Set()
+        for (const k of keysToReveal) {
+            const wid = voice.keyToWordId?.get(k)
+            if (wid) wordIdsToReveal.add(wid)
+        }
+        if (wordIdsToReveal.size === 0) return
 
-        const count = words.filter(w => w.isMasked && activeWordIds.has(w.id)).length
+        const count = words.filter(w => w.isMasked && wordIdsToReveal.has(w.id)).length
         if (count === 0) return
 
         setWords(prev => prev.map(w => (
-            w.isMasked && activeWordIds.has(w.id)
+            w.isMasked && wordIdsToReveal.has(w.id)
                 ? { ...w, isVisible: true, isMasked: false }
                 : w
         )))
         setRevealedCount(c => c + count)
-    }, [voice.lastReport, voice.targets, voice.selectedTarget, words])
+    }, [voice.lastReport, voice.keyToWordId, words])
 
     // Reveal discovery prefix words (first 1..N words recited to lock Page 2/anchor) + observed word
     useEffect(() => {
@@ -1345,6 +1356,7 @@ const MaskedReview = ({ onBack, showToast }) => {
                                                     voiceKey && voice.currentKey === voiceKey ? 'interactive-word--voice-current' : '',
                                                     voiceMark?.state === 'confirmed' ? 'interactive-word--voice-confirmed' : '',
                                                     voiceMark?.state === 'suspected' ? 'interactive-word--voice-suspected' : '',
+                                                    voiceMark?.errorClass ? `interactive-word--voice-class-${voiceMark.errorClass}` : '',
                                                     word.isMasked && nextWaitingWordId === word.id ? 'masked-word--voice-waiting' : '',
                                                 ].filter(Boolean).join(' ')
 

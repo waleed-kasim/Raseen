@@ -600,6 +600,7 @@ function WordRenderer({ ayahs, surahId, pageId, pageNumber = null, fontFamily, f
                         if (voiceKey && voice?.cursorKey === voiceKey) classes += ' interactive-word--voice-current'
                         if (voiceMark?.state === 'confirmed') classes += ' interactive-word--voice-confirmed'
                         else if (voiceMark?.state === 'suspected') classes += ' interactive-word--voice-suspected'
+                        if (voiceMark?.errorClass) classes += ` interactive-word--voice-class-${voiceMark.errorClass}`
 
                         return (
                             <span
