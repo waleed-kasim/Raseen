@@ -255,6 +255,21 @@ export function createTilawaController(options = {}) {
 
   let activeSession = null;
   let activeMic = null;
+  const micLevelListeners = new Set();
+  const notifyMicLevel = (payload) => {
+    for (const fn of micLevelListeners) {
+      try {
+        fn(payload);
+      } catch {
+        // Ignore subscriber error
+      }
+    }
+  };
+  const subscribeMicLevel = (fn) => {
+    if (typeof fn !== 'function') return () => {};
+    micLevelListeners.add(fn);
+    return () => micLevelListeners.delete(fn);
+  };
   let activeUnsubscribe = null;
   let activeTarget = null;
   let activeAllowedKeys = null;
@@ -815,20 +830,14 @@ export function createTilawaController(options = {}) {
       const makeOnLevel = () => (db) => {
         if (generation !== myGen) return;
         const now = Date.now();
-        if (now - lastLevelEmitAt < 220) return;
+        if (now - lastLevelEmitAt < 90) return;
         lastLevelEmitAt = now;
         const level = Number.isFinite(db) ? Math.max(0, Math.min(1, (db + 55) / 50)) : 0;
         currentIsSpeaking = level > 0.12;
         if (currentIsSpeaking) {
           silentPauseMs = 0;
         }
-        if (
-          Math.abs(level - (snapshot.micLevel || 0)) < 0.06 &&
-          currentIsSpeaking === Boolean(snapshot.isSpeaking)
-        ) {
-          return;
-        }
-        emit({ micLevel: level, isSpeaking: currentIsSpeaking });
+        notifyMicLevel({ micLevel: level, isSpeaking: currentIsSpeaking });
       };
 
       const startMemorizationCapture = async (chosen, initialKey = null, prefixKeys = []) => {
@@ -1077,6 +1086,7 @@ export function createTilawaController(options = {}) {
     dispose,
     resetPauseTimer,
     dismissLatestMistake,
+    subscribeMicLevel,
     getSnapshot: () => snapshot,
   };
 }

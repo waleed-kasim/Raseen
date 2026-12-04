@@ -1797,6 +1797,7 @@ const MaskedReview = ({ onBack, showToast }) => {
                         onStart={voice.start}
                         onStop={voice.stop}
                         onDismissLatestMistake={voice.dismissLatestMistake}
+                        subscribeMicLevel={voice.subscribeMicLevel}
                     />
                 </div>
 

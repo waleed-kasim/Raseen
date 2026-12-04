@@ -163,6 +163,11 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
     controllerRef.current?.resetPauseTimer?.(nextKey);
   }, [wordIdToKey]);
 
+  const subscribeMicLevel = useCallback(
+    (fn) => getController().subscribeMicLevel(fn),
+    [getController]
+  );
+
   const dismissLatestMistake = useCallback(() => {
     const dismissed = controllerRef.current?.dismissLatestMistake?.() || null;
     const targetId = selectedTarget?.targetId;
@@ -218,5 +223,6 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
     selectTarget,
     resetPauseTimer,
     dismissLatestMistake,
+    subscribeMicLevel,
   };
 }

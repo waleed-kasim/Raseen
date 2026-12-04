@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react';
 import './voice-recitation.css';
 
 const ERROR_MESSAGES = {
@@ -66,6 +67,47 @@ export function VoiceRecitationButton({
   );
 }
 
+function VoiceMicMeter({ prefix, subscribeMicLevel, initialLevel = 0, initialSpeaking = false }) {
+  const [meter, setMeter] = useState({ micLevel: initialLevel, isSpeaking: initialSpeaking });
+
+  useEffect(() => {
+    if (typeof subscribeMicLevel !== 'function') return undefined;
+    return subscribeMicLevel((next) => {
+      setMeter((prev) => {
+        if (
+          Math.abs((next?.micLevel || 0) - prev.micLevel) < 0.04 &&
+          Boolean(next?.isSpeaking) === prev.isSpeaking
+        ) {
+          return prev;
+        }
+        return { micLevel: next?.micLevel || 0, isSpeaking: Boolean(next?.isSpeaking) };
+      });
+    });
+  }, [subscribeMicLevel]);
+
+  return (
+    <div
+      id={`${prefix}-voice-meter`}
+      className="voice-recitation-bar__meter"
+      aria-label="مستوى التقاط الميكروفون"
+    >
+      <span id={`${prefix}-voice-pulse`} className="voice-recitation-bar__pulse" aria-hidden="true" />
+      {[0.25, 0.55, 0.85, 1.0, 0.65].map((mult, idx) => {
+        const barPct = Math.max(20, Math.min(100, Math.round((meter.micLevel * 100) * mult + (meter.isSpeaking ? 20 : 12))));
+        return (
+          <span
+            key={idx}
+            id={`${prefix}-voice-meter-bar-${idx}`}
+            className="voice-recitation-bar__meter-bar"
+            style={{ height: `${barPct}%` }}
+            aria-hidden="true"
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * Controlled T2 UI status tray for offline Tilawa voice recitation.
  * Renders only while actively listening, reporting results, showing errors, or selecting targets.
@@ -77,6 +119,7 @@ export default function VoiceRecitationBar({
   loadingStage = null,
   micLevel = 0,
   isSpeaking = false,
+  subscribeMicLevel = null,
   error = null,
   confirmedCount = 0,
   countsByClass = null,
@@ -129,25 +172,12 @@ export default function VoiceRecitationBar({
           </div>
         )}
         {isListening && (
-          <div
-            id={`${prefix}-voice-meter`}
-            className="voice-recitation-bar__meter"
-            aria-label="مستوى التقاط الميكروفون"
-          >
-            <span id={`${prefix}-voice-pulse`} className="voice-recitation-bar__pulse" aria-hidden="true" />
-            {[0.25, 0.55, 0.85, 1.0, 0.65].map((mult, idx) => {
-              const barPct = Math.max(20, Math.min(100, Math.round((micLevel * 100) * mult + (isSpeaking ? 20 : 12))));
-              return (
-                <span
-                  key={idx}
-                  id={`${prefix}-voice-meter-bar-${idx}`}
-                  className="voice-recitation-bar__meter-bar"
-                  style={{ height: `${barPct}%` }}
-                  aria-hidden="true"
-                />
-              );
-            })}
-          </div>
+          <VoiceMicMeter
+            prefix={prefix}
+            subscribeMicLevel={subscribeMicLevel}
+            initialLevel={micLevel}
+            initialSpeaking={isSpeaking}
+          />
         )}
       </div>
 
