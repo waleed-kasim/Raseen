@@ -663,6 +663,8 @@ const RegularReview = ({ onBack, showToast }) => {
                         targets={voice.targets}
                         selectedTargetId={voice.selectedTargetId}
                         confirmedCount={voice.confirmedCount}
+                        confirmedEvents={voice.confirmedEvents}
+                        keyToWordText={voice.keyToWordText}
                         countsByClass={voice.countsByClass}
                         fluency={voice.fluency}
                         lastReport={voice.lastReport}
@@ -673,6 +675,7 @@ const RegularReview = ({ onBack, showToast }) => {
                         onStart={voice.start}
                         onStop={voice.stop}
                         onDismissLatestMistake={voice.dismissLatestMistake}
+                        onDismissMistakeById={voice.dismissMistakeById}
                         subscribeMicLevel={voice.subscribeMicLevel}
                     />
                 </div>

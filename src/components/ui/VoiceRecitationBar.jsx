@@ -2,6 +2,13 @@ import { useState, useEffect } from 'react';
 import { getTilawaRecitationMode, setTilawaRecitationMode } from '../../services/tilawaService';
 import './voice-recitation.css';
 
+const ERROR_CLASS_SHORT = {
+  wrong_word: 'تبديل',
+  omitted_word: 'نسيان',
+  added_word: 'زيادة',
+  skipped_passage: 'تجاوز',
+};
+
 const ERROR_MESSAGES = {
   MIC_DENIED: 'تم رفض إذن الميكروفون. يمكنك التسميع اليدوي أو إعادة المحاولة.',
   MIC_UNAVAILABLE: 'لم يتم العثور على ميكروفون متصل.',
@@ -167,10 +174,13 @@ export default function VoiceRecitationBar({
   subscribeMicLevel = null,
   error = null,
   confirmedCount = 0,
+  confirmedEvents = [],
+  keyToWordText = null,
   countsByClass = null,
   lastReport = null,
   suggestion = null,
   onDismissLatestMistake = null,
+  onDismissMistakeById = null,
 }) {
   const prefix = idPrefix || 'review';
   const isPreparing = phase === 'preparing' || phase === 'starting' || phase === 'stopping' || phase === 'analyzing';
@@ -318,6 +328,32 @@ export default function VoiceRecitationBar({
           </span>
         )}
       </div>
+
+      {!isListening && !isPreparing && confirmedEvents.length > 0 && typeof onDismissMistakeById === 'function' && (
+        <div id={`${prefix}-voice-mistake-list`} className="voice-recitation-bar__mistake-list" aria-label="الأخطاء المسجلة — اضغط على أي خطأ لرفضه">
+          {confirmedEvents.map((ev, idx) => {
+            const wordText = (ev.key && keyToWordText?.get(ev.key)) || '';
+            const ayahPart = ev.key ? ev.key.split(':')[1] : '';
+            const clsLabel = ERROR_CLASS_SHORT[ev.errorClass] || 'خطأ';
+            const label = wordText
+              ? `${wordText} (${clsLabel})`
+              : `${ayahPart ? `آية ${ayahPart} • ` : ''}${clsLabel}`;
+            return (
+              <button
+                key={ev.id || `${ev.key}-${idx}`}
+                id={`${prefix}-voice-mistake-item-${idx}`}
+                type="button"
+                className="voice-recitation-bar__mistake-chip"
+                onClick={() => onDismissMistakeById(ev.id)}
+                title={`رفض هذا الخطأ: ${label}`}
+              >
+                <span className="voice-recitation-bar__mistake-chip-text">{label}</span>
+                <i className="bi bi-x-lg" aria-hidden="true"></i>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

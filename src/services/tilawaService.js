@@ -1,4 +1,4 @@
-import { applyVoiceCheckerEvent, classifyRecallPauseLevel, dismissLatestVoiceMistake, promoteSuspectedMistakes, summarizeVoiceMistakes } from './tilawaMistakes.js';
+import { applyVoiceCheckerEvent, classifyRecallPauseLevel, dismissLatestVoiceMistake, dismissVoiceMistakeById, promoteSuspectedMistakes, summarizeVoiceMistakes } from './tilawaMistakes.js';
 import { buildCompactReferenceIndex, toTilawaWordKey, validateTilawaTarget } from './tilawaWordMap.js';
 
 /**
@@ -653,19 +653,13 @@ export function createTilawaController(options = {}) {
       if (
         !isPassageSkip &&
         (ev.state === 'suspected' || ev.state === 'confirmed') &&
+        !(ev.id && String(ev.id) in checkerById) &&
         typeof errIdx === 'number' &&
         highWaterMarkIdx >= 0 &&
-        errIdx <= highWaterMarkIdx - 6 &&
+        errIdx <= highWaterMarkIdx - 18 &&
         recitedIndices.has(errIdx)
       ) {
-        // Region already passed by 6+ words: never record or late-confirm a mistake behind the reciter
-        const existingId = ev.id ? String(ev.id) : null;
-        if (existingId && checkerById[existingId]?.state === 'suspected') {
-          const next = { ...checkerById };
-          delete next[existingId];
-          checkerById = next;
-          emit({ checkerById, summary: summarizeVoiceMistakes(checkerById) });
-        }
+        // Brand-new error far behind the reciter (2+ ayahs ago) on an already-recited word
         return;
       }
       if (
@@ -1305,6 +1299,10 @@ export function createTilawaController(options = {}) {
       const target = activeTarget;
       await cleanupCapture();
 
+      if (reason !== 'canceled' && reason !== 'error') {
+        checkerById = promoteSuspectedMistakes(checkerById);
+      }
+
       const summary = summarizeVoiceMistakes(checkerById);
       const fluency = buildFluencySnapshot();
       const report = target
@@ -1392,6 +1390,17 @@ export function createTilawaController(options = {}) {
     return dismissed;
   }
 
+  function dismissMistakeById(mistakeId) {
+    const { nextCheckerById, dismissed } = dismissVoiceMistakeById(checkerById, mistakeId);
+    if (!dismissed) return null;
+    checkerById = nextCheckerById;
+    emit({
+      checkerById,
+      summary: summarizeVoiceMistakes(checkerById),
+    });
+    return dismissed;
+  }
+
   return {
     prepare,
     start,
@@ -1399,6 +1408,7 @@ export function createTilawaController(options = {}) {
     dispose,
     resetPauseTimer,
     dismissLatestMistake,
+    dismissMistakeById,
     subscribeMicLevel,
     getSnapshot: () => snapshot,
   };

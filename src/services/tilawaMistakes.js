@@ -158,6 +158,29 @@ export function dismissLatestVoiceMistake(checkerById) {
 }
 
 /**
+ * Removes a specific mistake entry by its id from checkerById.
+ * @param {Record<string, object>} checkerById
+ * @param {string|number} mistakeId
+ * @returns {{ nextCheckerById: Record<string, object>, dismissed: object|null }}
+ */
+export function dismissVoiceMistakeById(checkerById, mistakeId) {
+  if (!checkerById || typeof checkerById !== 'object' || mistakeId == null) {
+    return { nextCheckerById: checkerById, dismissed: null };
+  }
+  const targetId = String(mistakeId);
+  if (!(targetId in checkerById) || !checkerById[targetId]) {
+    return { nextCheckerById: checkerById, dismissed: null };
+  }
+  const dismissed = checkerById[targetId];
+  const nextCheckerById = {};
+  for (const [id, entry] of Object.entries(checkerById)) {
+    if (id === targetId || !entry) continue;
+    nextCheckerById[id] = entry;
+  }
+  return { nextCheckerById, dismissed };
+}
+
+/**
  * Promote any unresolved `suspected` mistakes to `confirmed` at the end of an Accuracy Mode evaluation
  * (after the reciter has finished the passage and had full opportunity to self-correct).
  * @param {Record<string, object>} checkerById

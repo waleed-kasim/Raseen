@@ -13,6 +13,7 @@ import {
   classifyRecallPauseLevel,
   clearErrorsForKeys,
   dismissLatestVoiceMistake,
+  dismissVoiceMistakeById,
   summarizeVoiceMistakes,
   suggestVoiceRatingForReport,
   VOICE_WEIGHT_BOUNDS,
@@ -484,7 +485,9 @@ test('createTilawaController ignores late checker errors on already-passed words
 
   const controller = createTilawaController({
     createTilawaFn: async () => mockTilawa,
-    loadReferenceFn: async () => MOCK_REF_INDEX,
+    loadReferenceFn: async () => ({
+      1: { 1: 4, 2: 4, 3: 4, 4: 4, 5: 4, 6: 4 },
+    }),
   });
 
   await controller.prepare({ tier: 'full' });
@@ -495,19 +498,25 @@ test('createTilawaController ignores late checker errors on already-passed words
       ayahs: [
         { number: 1, text: 'بسم الله الرحمن الرحيم' },
         { number: 2, text: 'الحمد لله رب العالمين' },
-        { number: 3, text: 'الرحمن الرحيم' },
+        { number: 3, text: 'الرحمن الرحيم مالك يوم' },
+        { number: 4, text: 'الدين إياك نعبد وإياك' },
+        { number: 5, text: 'نستعين اهدنا الصراط المستقيم' },
+        { number: 6, text: 'صراط الذين أنعمت عليهم' },
       ],
     },
   ]);
 
   await controller.start(target);
   try {
-    // Advance progress sequentially: 1:1:4 (idx 3) -> 1:2:4 (idx 7) -> 1:3:2 (idx 9)
+    // Advance progress sequentially 22 words ahead of 1:1:1
     emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 1, word: 4 } }] });
     emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 2, word: 4 } }] });
-    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 3, word: 2 } }] });
+    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 3, word: 4 } }] });
+    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 4, word: 4 } }] });
+    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 5, word: 4 } }] });
+    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 6, word: 3 } }] });
 
-    // Late checker event on already-passed 1:1:1 must be ignored
+    // Late brand-new checker event 22 words behind on already-recited 1:1:1 must be ignored
     emitSessionEvent({
       type: 'checker',
       id: 'late-1',
@@ -734,4 +743,15 @@ test('createTilawaController accuracy mode buffers audio and evaluates with 2500
   assert.equal(report?.summary?.confirmedCount, 2);
 
   await controller.dispose();
+});
+
+test('dismissVoiceMistakeById removes only the targeted mistake by id', () => {
+  const checkerById = {
+    'e1': { id: 'e1', state: 'confirmed', errorClass: 'wrong_word', key: '1:1:1', timeMs: 1000 },
+    'e2': { id: 'e2', state: 'confirmed', errorClass: 'omitted_word', key: '1:1:2', timeMs: 2000 },
+  };
+  const { nextCheckerById, dismissed } = dismissVoiceMistakeById(checkerById, 'e1');
+  assert.equal(dismissed.id, 'e1');
+  assert.equal(nextCheckerById.e1, undefined);
+  assert.equal(nextCheckerById.e2.id, 'e2');
 });

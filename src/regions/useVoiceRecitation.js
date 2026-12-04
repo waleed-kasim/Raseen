@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { createTilawaController, getTilawaRecitationMode, getTilawaTier, prepareTilawaMicrophone } from '../services/tilawaService';
-import { dismissLatestVoiceMistake, summarizeVoiceMistakes } from '../services/tilawaMistakes';
+import { dismissLatestVoiceMistake, dismissVoiceMistakeById, summarizeVoiceMistakes } from '../services/tilawaMistakes';
 import { SRSService } from '../services/srs';
 import { recordVoiceSessionStats } from '../services/statsService';
 
@@ -62,18 +62,20 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
   );
 
   // Build quick wordId <-> canonical key lookup across all candidate targets
-  const { wordIdToKey, keyToWordId } = useMemo(() => {
+  const { wordIdToKey, keyToWordId, keyToWordText } = useMemo(() => {
     const w2k = new Map();
     const k2w = new Map();
+    const k2t = new Map();
     for (const t of targets) {
       if (t?.bindings) {
         for (const b of t.bindings) {
           if (!w2k.has(b.wordId)) w2k.set(b.wordId, b.key);
           if (!k2w.has(b.key)) k2w.set(b.key, b.wordId);
+          if (b.text && !k2t.has(b.key)) k2t.set(b.key, b.text);
         }
       }
     }
-    return { wordIdToKey: w2k, keyToWordId: k2w };
+    return { wordIdToKey: w2k, keyToWordId: k2w, keyToWordText: k2t };
   }, [targets]);
 
   const stop = useCallback(async (reason = 'user') => {
@@ -164,6 +166,31 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
     controllerRef.current?.resetPauseTimer?.(nextKey);
   }, [wordIdToKey]);
 
+  const dismissMistakeById = useCallback((mistakeId) => {
+    const dismissed = controllerRef.current?.dismissMistakeById?.(mistakeId) || null;
+    const targetId = selectedTarget?.targetId;
+    if (targetId && mistakeId != null) {
+      setReportState((prev) => {
+        const existing = prev.reports?.[targetId];
+        if (!existing || !existing.checkerById) return prev;
+        const { nextCheckerById, dismissed: reportDismissed } = dismissVoiceMistakeById(existing.checkerById, mistakeId);
+        if (!reportDismissed) return prev;
+        return {
+          ...prev,
+          reports: {
+            ...prev.reports,
+            [targetId]: {
+              ...existing,
+              checkerById: nextCheckerById,
+              summary: summarizeVoiceMistakes(nextCheckerById),
+            },
+          },
+        };
+      });
+    }
+    return dismissed;
+  }, [selectedTarget?.targetId]);
+
   const subscribeMicLevel = useCallback(
     (fn) => getController().subscribeMicLevel(fn),
     [getController]
@@ -200,6 +227,7 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
     selectedTargetId: selectedTarget?.targetId || '',
     wordIdToKey,
     keyToWordId,
+    keyToWordText,
     phase: snapshot.phase,
     tier: snapshot.tier,
     recitationMode: snapshot.recitationMode || getTilawaRecitationMode(),
@@ -215,6 +243,7 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
     recallMarksByKey: snapshot.fluency?.recallMarksByKey || {},
     fluency: snapshot.fluency || { recallMarksByKey: {}, maxRecallLevel: 1, backtrackCount: 0, selfCorrectionCount: 0 },
     confirmedCount: snapshot.summary?.confirmedCount || 0,
+    confirmedEvents: snapshot.summary?.confirmedEvents || [],
     countsByClass: snapshot.summary?.countsByClass || { wrong_word: 0, omitted_word: 0, added_word: 0, skipped_passage: 0 },
     reportsByTarget,
     lastReport: selectedTarget ? (reportsByTarget[selectedTarget.targetId] || null) : null,
@@ -225,6 +254,7 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
     selectTarget,
     resetPauseTimer,
     dismissLatestMistake,
+    dismissMistakeById,
     subscribeMicLevel,
   };
 }
