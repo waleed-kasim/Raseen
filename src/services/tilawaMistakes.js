@@ -158,6 +158,27 @@ export function dismissLatestVoiceMistake(checkerById) {
 }
 
 /**
+ * Promote any unresolved `suspected` mistakes to `confirmed` at the end of an Accuracy Mode evaluation
+ * (after the reciter has finished the passage and had full opportunity to self-correct).
+ * @param {Record<string, object>} checkerById
+ * @returns {Record<string, object>}
+ */
+export function promoteSuspectedMistakes(checkerById) {
+  if (!checkerById || typeof checkerById !== 'object') return checkerById;
+  let changed = false;
+  const next = {};
+  for (const [id, entry] of Object.entries(checkerById)) {
+    if (entry && entry.state === 'suspected') {
+      changed = true;
+      next[id] = { ...entry, state: 'confirmed' };
+    } else {
+      next[id] = entry;
+    }
+  }
+  return changed ? next : checkerById;
+}
+
+/**
  * Summarize checker state into counts and per-word mark overlays.
  * Distinct confirmed IDs at one word remain distinct in `confirmedEvents`.
  * @param {Record<string, object>} checkerById

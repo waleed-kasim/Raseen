@@ -692,6 +692,14 @@ test('createTilawaController accuracy mode buffers audio and evaluates with 2500
             location: { surah: 1, ayah: 1, word: 2 },
             timeMs: 1800,
           });
+          emitFn?.({
+            type: 'checker',
+            id: 'acc-err-2',
+            state: 'suspected',
+            errorClass: 'omitted_word',
+            location: { surah: 1, ayah: 1, word: 3 },
+            timeMs: 2100,
+          });
           return [];
         },
       };
@@ -723,7 +731,7 @@ test('createTilawaController accuracy mode buffers audio and evaluates with 2500
   assert.equal(receivedPolicy?.confirm?.ms, 2500);
   assert.equal(pushedChunks, 2);
   assert.equal(report?.mode, 'accuracy');
-  assert.equal(report?.summary?.confirmedCount, 1);
+  assert.equal(report?.summary?.confirmedCount, 2);
 
   await controller.dispose();
 });

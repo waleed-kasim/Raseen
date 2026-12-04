@@ -1,4 +1,4 @@
-import { applyVoiceCheckerEvent, classifyRecallPauseLevel, dismissLatestVoiceMistake, summarizeVoiceMistakes } from './tilawaMistakes.js';
+import { applyVoiceCheckerEvent, classifyRecallPauseLevel, dismissLatestVoiceMistake, promoteSuspectedMistakes, summarizeVoiceMistakes } from './tilawaMistakes.js';
 import { buildCompactReferenceIndex, toTilawaWordKey, validateTilawaTarget } from './tilawaWordMap.js';
 
 /**
@@ -1262,6 +1262,9 @@ export function createTilawaController(options = {}) {
           for (const ev of tailEvents) handleEvent(ev);
         }
         if (typeof unsub === 'function') unsub();
+
+        // In Accuracy Mode, any suspected mistake that was never self-corrected by the end of the passage is confirmed
+        checkerById = promoteSuspectedMistakes(checkerById);
 
         const summary = summarizeVoiceMistakes(checkerById);
         const fluency = buildFluencySnapshot();
