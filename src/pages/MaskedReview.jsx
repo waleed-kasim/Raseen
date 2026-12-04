@@ -349,24 +349,35 @@ const MaskedReview = ({ onBack, showToast }) => {
 
         if (voice.currentKey) {
             const currentMark = voice.marksByKey?.[voice.currentKey]
-            if (!currentMark || (currentMark.state !== 'confirmed' && currentMark.state !== 'suspected')) {
+            if (!currentMark || currentMark.state !== 'confirmed') {
                 const bindings = voice.selectedTarget?.bindings || []
                 const activeWordIds = new Set(bindings.map(b => b.wordId))
                 const observedWordId = voice.keyToWordId?.get(voice.currentKey) || null
                 const obsIdx = observedWordId ? words.findIndex(w => w.id === observedWordId) : -1
+                const observedOrder = bindings.findIndex(b => b.key === voice.currentKey)
 
                 if (obsIdx !== -1 && words[obsIdx]?.isMasked) {
                     indicesToReveal.add(obsIdx)
-                } else {
-                    const nextMaskedIdx = words.findIndex(w => w.isMasked && (activeWordIds.size === 0 || activeWordIds.has(w.id)) && voice.wordIdToKey.has(w.id))
-                    if (nextMaskedIdx !== -1) {
-                        const expectedKey = voice.wordIdToKey.get(words[nextMaskedIdx].id)
+                }
+
+                // Bridge tiny 1..3-word natural gaps so fast/short words never stay masked behind the reciter
+                if (observedOrder !== -1) {
+                    const firstMaskedIdx = words.findIndex(
+                        w => w.isMasked && (activeWordIds.size === 0 || activeWordIds.has(w.id)) && voice.wordIdToKey.has(w.id)
+                    )
+                    if (firstMaskedIdx !== -1) {
+                        const expectedKey = voice.wordIdToKey.get(words[firstMaskedIdx].id)
                         const expectedOrder = bindings.findIndex(b => b.key === expectedKey)
-                        const observedOrder = bindings.findIndex(b => b.key === voice.currentKey)
-                        const isExactMatch = expectedKey === voice.currentKey
-                        const isOneWordCatchup = expectedOrder !== -1 && observedOrder !== -1 && (observedOrder - expectedOrder === 1)
-                        if (isExactMatch || isOneWordCatchup) {
-                            indicesToReveal.add(nextMaskedIdx)
+                        const gap = expectedOrder !== -1 ? observedOrder - expectedOrder : -1
+                        if (gap >= 0 && gap <= 4) {
+                            for (let o = expectedOrder; o <= observedOrder; o += 1) {
+                                const b = bindings[o]
+                                if (!b) continue
+                                const mark = voice.marksByKey?.[b.key]
+                                if (mark?.state === 'confirmed') continue
+                                const wIdx = words.findIndex(w => w.id === b.wordId && w.isMasked)
+                                if (wIdx !== -1) indicesToReveal.add(wIdx)
+                            }
                         }
                     }
                 }

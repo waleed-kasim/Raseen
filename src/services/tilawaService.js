@@ -452,7 +452,7 @@ export function createTilawaController(options = {}) {
             return;
           }
 
-          if (isLocked || (isAmbiguous && obsIdx > highWaterMarkIdx && obsIdx - anchor <= 4)) {
+          if (isLocked || ((isAmbiguous || isAcquiring) && obsIdx > highWaterMarkIdx && obsIdx - anchor <= 4)) {
             // Guard against sudden jumps (forward OR backward) to similar words elsewhere on the page
             if (highWaterMarkIdx >= 0 && Math.abs(obsIdx - highWaterMarkIdx) > 6) {
               if (pendingJumpIdx !== -1 && Math.abs(obsIdx - pendingJumpIdx) <= 3) {
