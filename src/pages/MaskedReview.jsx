@@ -835,30 +835,15 @@ const MaskedReview = ({ onBack, showToast }) => {
         const currentWord = index >= 0 ? words[index] : null
         if (!currentWord) return
 
-        // 1. If masked -> Unmask and STOP (Do not select)
+        // 1. If masked -> Unmask and STOP (Do not open Mutashabihah modal or select)
         if (currentWord.isMasked) {
             setWords(prev => {
+                if (!prev[index]?.isMasked) return prev
                 const newWords = [...prev]
                 newWords[index] = { ...newWords[index], isMasked: false }
-                setRevealedCount(curr => curr + 1)
                 return newWords
             })
-            // Clear any active state to be safe
-            if (selectedWordIds.size === 0) {
-                // If it was masked and click unmasked it, check if we should show mutashabihah
-                const parts = currentWord.id.split('_')
-                const wSurah = parseInt(parts[0])
-                const wAyahNum = parseInt(parts[1])
-                const wWordIdx = parseInt(parts[2])
-                const mutashabihahInfo = getMutashabihahPhrase(wSurah, wAyahNum, wWordIdx)
-                if (mutashabihahInfo && !mobileAnchor) {
-                    setActiveMutashabihah({
-                        phraseId: mutashabihahInfo.phraseId,
-                        currentAyahKey: `${wSurah}:${wAyahNum}`
-                    })
-                    return
-                }
-            }
+            setRevealedCount(curr => curr + 1)
             if (selectedWordIds.size > 0) setSelectedWordIds(new Set())
             setMobileAnchor(null)
             return
