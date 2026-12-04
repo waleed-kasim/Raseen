@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import MainMenu from './regions/MainMenu'
 import GameArea from './regions/GameArea'
 import PagesList from './pages/PagesList'
-import SettingsPage from './pages/SettingsPage'
 import StatsPage from './pages/StatsPage'
 import ThemesList from './pages/ThemesList'
 import MutashabihatTrainer from './pages/MutashabihatTrainer'
@@ -356,16 +355,6 @@ function App() {
               pushInternalState={pushInternalState}
             />
           )}
-
-          {/* Settings Page */}
-            {currentView === 'settings' && (
-              <SettingsPage
-                onBack={goToMenu}
-                registerBackHandler={backHandlerRef}
-                pushInternalState={pushInternalState}
-                showToast={showToast}
-              />
-            )}
 
           {/* Statistics Page */}
           {currentView === 'stats' && (

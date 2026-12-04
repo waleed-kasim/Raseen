@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { getTilawaRecitationMode, setTilawaRecitationMode } from '../../services/tilawaService';
 import './voice-recitation.css';
 
 const ERROR_MESSAGES = {
@@ -67,6 +68,47 @@ export function VoiceRecitationButton({
         </span>
       )}
     </button>
+  );
+}
+
+/**
+ * Compact T2 selector for Tilawa recitation mode inside review settings panels.
+ */
+export function VoiceRecitationModeSelector({ idPrefix = 'review' }) {
+  const [mode, setMode] = useState(() => getTilawaRecitationMode());
+
+  const handleSelect = (nextMode) => {
+    if (setTilawaRecitationMode(nextMode)) {
+      setMode(nextMode);
+    }
+  };
+
+  return (
+    <div id={`${idPrefix}-voice-mode-group`} className="col-12">
+      <label className="form-label text-muted small mb-1">وضع التسميع الصوتي</label>
+      <div className="d-flex gap-2">
+        <button
+          id={`${idPrefix}-voice-mode-live`}
+          type="button"
+          className={`btn btn-sm flex-grow-1 ${mode === 'live' ? 'btn-warning' : 'btn-outline-secondary'}`}
+          onClick={() => handleSelect('live')}
+          title="يكشف الكلمات ويرصد الأخطاء لحظياً أثناء التلاوة"
+        >
+          <i className="bi bi-lightning-charge-fill me-1" aria-hidden="true"></i>
+          مباشر (كلمة بكلمة)
+        </button>
+        <button
+          id={`${idPrefix}-voice-mode-accuracy`}
+          type="button"
+          className={`btn btn-sm flex-grow-1 ${mode === 'accuracy' ? 'btn-warning' : 'btn-outline-secondary'}`}
+          onClick={() => handleSelect('accuracy')}
+          title="يسجّل التلاوة كاملة بهدوء ثم يقيّمها بدقة أعلى عند الإيقاف"
+        >
+          <i className="bi bi-bullseye me-1" aria-hidden="true"></i>
+          وضع الدقة (بعد الانتهاء)
+        </button>
+      </div>
+    </div>
   );
 }
 

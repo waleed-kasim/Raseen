@@ -11,7 +11,7 @@ import BackButton from '../components/ui/BackButton'
 import TutorialOverlay from '../components/ui/TutorialOverlay'
 import ReviewEngine from '../components/game/engine/ReviewEngine'
 import RatingButtons from '../components/ui/RatingButtons'
-import VoiceRecitationBar, { VoiceRecitationButton } from '../components/ui/VoiceRecitationBar'
+import VoiceRecitationBar, { VoiceRecitationButton, VoiceRecitationModeSelector } from '../components/ui/VoiceRecitationBar'
 import { useVoiceRecitation } from '../regions/useVoiceRecitation'
 import { buildTilawaTargets } from '../services/tilawaWordMap'
 import { calibrateVoiceWeights } from '../services/tilawaMistakes'
@@ -632,6 +632,7 @@ const RegularReview = ({ onBack, showToast }) => {
                                         </button>
                                     </div>
                                 </div>
+                                <VoiceRecitationModeSelector idPrefix="regular-review" />
                             </div>
                         </div>
                     </div>
