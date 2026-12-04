@@ -1,9 +1,11 @@
 import { useState, useRef } from 'react'
 import BackButton from '../components/ui/BackButton'
+import { getTilawaRecitationMode, setTilawaRecitationMode } from '../services/tilawaService'
 
 
 function SettingsPage({ onBack, showToast }) {
     const [statusMsg, setStatusMsg] = useState('')
+    const [recitationMode, setRecitationMode] = useState(() => getTilawaRecitationMode())
     const [clickCount, setClickCount] = useState(0)
     const fileInputRef = useRef(null)
 
@@ -17,6 +19,18 @@ function SettingsPage({ onBack, showToast }) {
 
     const handleFileChange = async (e) => {
         // Disabled
+    }
+
+    const handleModeChange = (mode) => {
+        if (setTilawaRecitationMode(mode)) {
+            setRecitationMode(mode)
+            showToast?.(
+                mode === 'accuracy'
+                    ? 'تم تفعيل وضع الدقة (التقييم بعد انتهاء التلاوة)'
+                    : 'تم تفعيل الوضع المباشر (كلمة بكلمة)',
+                'success'
+            )
+        }
     }
 
     // Mock values for UI
@@ -43,6 +57,50 @@ function SettingsPage({ onBack, showToast }) {
                 )}
 
                 {error && <div className="alert alert-danger mb-4">{error}</div>}
+
+                {/* Voice Recitation Mode Card */}
+                <div id="settings-voice-mode-card" className="card card-dark-gold mb-4">
+                    <div id="settings-voice-mode-header" className="card-header text-gold" style={{ borderBottom: '1px solid var(--border-gold)' }}>
+                        <i className="bi bi-mic-fill me-2" aria-hidden="true"></i>
+                        وضع التسميع الصوتي
+                    </div>
+                    <div className="card-body">
+                        <p className="text-muted small mb-3">
+                            اختر بين الكشف الفوري أثناء القراءة، أو تسجيل التلاوة كاملة بهدوء ثم تحليلها بدقة أكبر عند الإيقاف.
+                        </p>
+                        <div className="d-grid gap-2">
+                            <button
+                                id="settings-voice-mode-live"
+                                type="button"
+                                className={`btn text-end p-3 rounded-3 border ${recitationMode === 'live' ? 'btn-warning text-dark fw-bold border-warning' : 'btn-outline-secondary text-light'}`}
+                                onClick={() => handleModeChange('live')}
+                            >
+                                <div className="d-flex justify-content-between align-items-center">
+                                    <span><i className="bi bi-lightning-charge-fill me-2" aria-hidden="true"></i>الوضع المباشر (كلمة بكلمة)</span>
+                                    {recitationMode === 'live' && <i className="bi bi-check-circle-fill" aria-hidden="true"></i>}
+                                </div>
+                                <small className={`d-block mt-1 ${recitationMode === 'live' ? 'text-dark opacity-75' : 'text-muted'}`}>
+                                    يكشف الكلمات ويرصد الأخطاء لحظياً أثناء التلاوة.
+                                </small>
+                            </button>
+
+                            <button
+                                id="settings-voice-mode-accuracy"
+                                type="button"
+                                className={`btn text-end p-3 rounded-3 border ${recitationMode === 'accuracy' ? 'btn-warning text-dark fw-bold border-warning' : 'btn-outline-secondary text-light'}`}
+                                onClick={() => handleModeChange('accuracy')}
+                            >
+                                <div className="d-flex justify-content-between align-items-center">
+                                    <span><i className="bi bi-bullseye me-2" aria-hidden="true"></i>وضع الدقة (التقييم بعد الانتهاء)</span>
+                                    {recitationMode === 'accuracy' && <i className="bi bi-check-circle-fill" aria-hidden="true"></i>}
+                                </div>
+                                <small className={`d-block mt-1 ${recitationMode === 'accuracy' ? 'text-dark opacity-75' : 'text-muted'}`}>
+                                    بدون تقطيع أثناء القراءة، مع استخدام النموذج الكامل وتحليل أهدأ عند الإيقاف.
+                                </small>
+                            </button>
+                        </div>
+                    </div>
+                </div>
 
                 {/* Data Management Card */}
                 <div className="card card-dark-gold mb-4">

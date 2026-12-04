@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { createTilawaController, getTilawaTier, prepareTilawaMicrophone } from '../services/tilawaService';
+import { createTilawaController, getTilawaRecitationMode, getTilawaTier, prepareTilawaMicrophone } from '../services/tilawaService';
 import { dismissLatestVoiceMistake, summarizeVoiceMistakes } from '../services/tilawaMistakes';
 import { SRSService } from '../services/srs';
 import { recordVoiceSessionStats } from '../services/statsService';
@@ -111,11 +111,12 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
     try {
       const ctrl = getController();
       const snap = ctrl.getSnapshot();
-      const wantedTier = getTilawaTier();
+      const recMode = getTilawaRecitationMode();
+      const wantedTier = recMode === 'accuracy' ? 'full' : getTilawaTier();
       if (snap.phase !== 'ready' || snap.tier !== wantedTier) {
         await ctrl.prepare({ tier: wantedTier });
       }
-      await ctrl.start(selectedTarget, targets, { prepared: preparedMic });
+      await ctrl.start(selectedTarget, targets, { prepared: preparedMic, mode: recMode });
     } catch (err) {
       preparedMic?.release?.();
       throw err;
@@ -201,6 +202,7 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
     keyToWordId,
     phase: snapshot.phase,
     tier: snapshot.tier,
+    recitationMode: snapshot.recitationMode || getTilawaRecitationMode(),
     progress: snapshot.progress,
     loadingStage: snapshot.loadingStage || null,
     micLevel: snapshot.micLevel || 0,

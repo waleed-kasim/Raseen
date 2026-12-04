@@ -30,13 +30,16 @@ export function VoiceRecitationButton({
   onStop,
 }) {
   const prefix = idPrefix || 'review';
-  const isPreparing = phase === 'preparing' || phase === 'starting' || phase === 'stopping';
+  const isPreparing = phase === 'preparing' || phase === 'starting' || phase === 'stopping' || phase === 'analyzing';
   const isListening = phase === 'listening';
 
   let actionLabel = compact ? '' : 'تسميع';
   let actionIcon = 'bi-mic-fill';
   if (phase === 'preparing' || phase === 'starting') {
     actionLabel = compact ? '' : 'جاري التحميل...';
+    actionIcon = 'bi-arrow-repeat voice-recitation-bar__spin';
+  } else if (phase === 'analyzing') {
+    actionLabel = compact ? '' : 'جاري التحليل...';
     actionIcon = 'bi-arrow-repeat voice-recitation-bar__spin';
   } else if (phase === 'stopping') {
     actionLabel = '';
@@ -128,7 +131,7 @@ export default function VoiceRecitationBar({
   onDismissLatestMistake = null,
 }) {
   const prefix = idPrefix || 'review';
-  const isPreparing = phase === 'preparing' || phase === 'starting' || phase === 'stopping';
+  const isPreparing = phase === 'preparing' || phase === 'starting' || phase === 'stopping' || phase === 'analyzing';
   const isListening = phase === 'listening';
 
   const errorText = phase === 'error' && error
@@ -154,19 +157,21 @@ export default function VoiceRecitationBar({
           <div id={`${prefix}-voice-loading`} className="voice-recitation-bar__loading" role="status" aria-live="polite">
             <i id={`${prefix}-voice-loading-icon`} className="bi bi-arrow-repeat voice-recitation-bar__spin" aria-hidden="true"></i>
             <span id={`${prefix}-voice-loading-text`} className="voice-recitation-bar__loading-text">
-              {phase === 'stopping'
-                ? 'جاري إنهاء التسميع...'
-                : loadingStage === 'warmup'
-                  ? 'جاري تهيئة محرك الصوت...'
-                  : phase === 'starting'
-                    ? 'جاري تشغيل الميكروفون...'
-                    : `جاري تحميل خدمة التسميع${progress > 0 ? ` (${Math.round(progress * 100)}%)` : '...'}`}
+              {phase === 'analyzing'
+                ? `جاري تحليل التلاوة بدقة${progress > 0 ? ` (${Math.round(progress * 100)}%)` : '...'}`
+                : phase === 'stopping'
+                  ? 'جاري إنهاء التسميع...'
+                  : loadingStage === 'warmup'
+                    ? 'جاري تهيئة محرك الصوت...'
+                    : phase === 'starting'
+                      ? 'جاري تشغيل الميكروفون...'
+                      : `جاري تحميل خدمة التسميع${progress > 0 ? ` (${Math.round(progress * 100)}%)` : '...'}`}
             </span>
             <div id={`${prefix}-voice-loading-track`} className="voice-recitation-bar__loading-track" aria-hidden="true">
               <div
                 id={`${prefix}-voice-loading-fill`}
                 className={`voice-recitation-bar__loading-fill ${loadingStage === 'warmup' || phase === 'starting' || progress <= 0 ? 'voice-recitation-bar__loading-fill--indeterminate' : ''}`}
-                style={{ width: progress > 0 && loadingStage !== 'warmup' && phase === 'preparing' ? `${Math.round(progress * 100)}%` : '38%' }}
+                style={{ width: progress > 0 && loadingStage !== 'warmup' && (phase === 'preparing' || phase === 'analyzing') ? `${Math.round(progress * 100)}%` : '38%' }}
               />
             </div>
           </div>

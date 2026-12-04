@@ -380,6 +380,29 @@ const MaskedReview = ({ onBack, showToast }) => {
         enabled: status === 'playing' && !!page,
     })
 
+    // Reveal all target words once an Accuracy Mode post-recitation report completes
+    const lastAccuracyRevealRef = useRef(null)
+    useEffect(() => {
+        const rep = voice.lastReport
+        if (!rep || rep.status !== 'completed' || rep.mode !== 'accuracy') return
+        if (lastAccuracyRevealRef.current === rep.sessionId) return
+        lastAccuracyRevealRef.current = rep.sessionId
+
+        const targetObj = voice.targets?.find(t => t.targetId === rep.targetId) || voice.selectedTarget
+        const activeWordIds = new Set((targetObj?.bindings || []).map(b => b.wordId))
+        if (activeWordIds.size === 0) return
+
+        const count = words.filter(w => w.isMasked && activeWordIds.has(w.id)).length
+        if (count === 0) return
+
+        setWords(prev => prev.map(w => (
+            w.isMasked && activeWordIds.has(w.id)
+                ? { ...w, isVisible: true, isMasked: false }
+                : w
+        )))
+        setRevealedCount(c => c + count)
+    }, [voice.lastReport, voice.targets, voice.selectedTarget, words])
+
     // Reveal discovery prefix words (first 1..N words recited to lock Page 2/anchor) + observed word
     useEffect(() => {
         if (voice.phase !== 'listening') return

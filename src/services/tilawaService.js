@@ -7,7 +7,42 @@ import { buildCompactReferenceIndex, toTilawaWordKey, validateTilawaTarget } fro
  */
 
 export const TILAWA_TIER_STORAGE_KEY = 'raseen.voice.tilawa-tier';
+export const TILAWA_MODE_STORAGE_KEY = 'raseen.voice.tilawa-mode';
 export const TILAWA_ORT_VERSION = '1.30.0';
+
+/**
+ * Get the user's preferred Tilawa recitation mode:
+ * - 'live': real-time word-by-word reveal and error detection
+ * - 'accuracy': quiet full-passage recording followed by relaxed high-accuracy evaluation on stop
+ * @returns {'live'|'accuracy'}
+ */
+export function getTilawaRecitationMode() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(TILAWA_MODE_STORAGE_KEY);
+      if (saved === 'accuracy' || saved === 'live') return saved;
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return 'live';
+}
+
+/**
+ * Persist Tilawa recitation mode ('live' or 'accuracy').
+ * @param {'live'|'accuracy'} mode
+ * @returns {boolean}
+ */
+export function setTilawaRecitationMode(mode) {
+  if (mode !== 'live' && mode !== 'accuracy') return false;
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    localStorage.setItem(TILAWA_MODE_STORAGE_KEY, mode);
+    return localStorage.getItem(TILAWA_MODE_STORAGE_KEY) === mode;
+  } catch {
+    return false;
+  }
+}
 
 let cachedReferenceIndex = null;
 let cachedReferencePromise = null;
@@ -37,7 +72,8 @@ export function prewarmTilawaInBackground() {
     if (sharedEngine.tilawaInstance || sharedEngine.preparePromise) return;
     await evictFullModelCacheOnMobile();
     const ctrl = createTilawaController();
-    ctrl.prepare({ tier: getTilawaTier() }).catch(() => { });
+    const targetTier = getTilawaRecitationMode() === 'accuracy' ? 'full' : getTilawaTier();
+    ctrl.prepare({ tier: targetTier }).catch(() => { });
   };
 
   if (typeof window.requestIdleCallback === 'function') {
@@ -70,6 +106,7 @@ export function isMobileOrLowMemDevice() {
  */
 export async function evictFullModelCacheOnMobile() {
   if (!isMobileOrLowMemDevice()) return 0;
+  if (getTilawaRecitationMode() === 'accuracy') return 0;
   try {
     if (typeof localStorage !== 'undefined' && localStorage.getItem(TILAWA_TIER_STORAGE_KEY) === 'full') {
       localStorage.setItem(TILAWA_TIER_STORAGE_KEY, 'lite');
@@ -255,6 +292,7 @@ export function createTilawaController(options = {}) {
 
   let activeSession = null;
   let activeMic = null;
+  let activeAccuracyCapture = null;
   const micLevelListeners = new Set();
   const notifyMicLevel = (payload) => {
     for (const fn of micLevelListeners) {
@@ -403,6 +441,15 @@ export function createTilawaController(options = {}) {
 
   const cleanupCapture = async () => {
     stopPauseTimer();
+    const accCap = activeAccuracyCapture;
+    activeAccuracyCapture = null;
+    if (accCap) {
+      try {
+        await accCap.stop();
+      } catch {
+        // Ignore accuracy capture stop error
+      }
+    }
     const mic = activeMic;
     const sess = activeSession;
     const unsub = activeUnsubscribe;
@@ -774,6 +821,30 @@ export function createTilawaController(options = {}) {
     });
   }
 
+  const activateMemorizationTarget = (chosen) => {
+    activeTarget = chosen.target;
+    activeAllowedKeys = new Set(chosen.keys);
+    activeOrderedKeys = chosen.keys;
+    activeKeyOrder = new Map(chosen.keys.map((k, idx) => [k, idx]));
+    checkerById = {};
+    capabilities = null;
+    currentKey = null;
+    highWaterMarkIdx = -1;
+    highWaterMarkKey = null;
+    recitedIndices = new Set();
+    waitingKeyOverride = null;
+    activeBacktrackKey = null;
+    pendingJumpIdx = -1;
+    pendingJumpCount = 0;
+    lastAdvanceAt = 0;
+    recallMarksByKey = {};
+    backtrackCount = 0;
+    unjustifiedBacktrackCount = 0;
+    lastBacktrackSpotIdx = -1;
+    sameSpotRepeatCount = 0;
+    selfCorrectionCount = 0;
+  };
+
   async function start(target, candidateTargets = [], startOptions = {}) {
     return serialize(async () => {
       const myGen = ++generation;
@@ -807,30 +878,6 @@ export function createTilawaController(options = {}) {
         : [];
       const useSmartDiscovery =
         validatedPool.length > 1 && typeof eng.tilawaInstance.startFreeRecitation === 'function';
-
-      const activateMemorizationTarget = (chosen) => {
-        activeTarget = chosen.target;
-        activeAllowedKeys = new Set(chosen.keys);
-        activeOrderedKeys = chosen.keys;
-        activeKeyOrder = new Map(chosen.keys.map((k, idx) => [k, idx]));
-        checkerById = {};
-        capabilities = null;
-        currentKey = null;
-        highWaterMarkIdx = -1;
-        highWaterMarkKey = null;
-        recitedIndices = new Set();
-        waitingKeyOverride = null;
-        activeBacktrackKey = null;
-        pendingJumpIdx = -1;
-        pendingJumpCount = 0;
-        lastAdvanceAt = 0;
-        recallMarksByKey = {};
-        backtrackCount = 0;
-        unjustifiedBacktrackCount = 0;
-        lastBacktrackSpotIdx = -1;
-        sameSpotRepeatCount = 0;
-        selfCorrectionCount = 0;
-      };
 
       activateMemorizationTarget(validated);
 
@@ -901,7 +948,120 @@ export function createTilawaController(options = {}) {
         });
       };
 
+      const startBufferedMicCapture = async (preparedMic, onLevel) => {
+        if (Array.isArray(startOptions?.mockAudioChunks)) {
+          return {
+            stop: async () => startOptions.mockAudioChunks,
+          };
+        }
+        const constraints = {
+          audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        };
+        let ctx;
+        let stream;
+        if (preparedMic) {
+          ctx = preparedMic.context;
+          stream = await preparedMic.stream;
+        } else {
+          if (!navigator?.mediaDevices?.getUserMedia) {
+            throw new Error(globalThis.isSecureContext === false ? 'INSECURE_CONTEXT' : 'MIC_UNAVAILABLE');
+          }
+          stream = await navigator.mediaDevices.getUserMedia(constraints);
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          ctx = new AudioCtx();
+        }
+        if (ctx.state === 'suspended') {
+          await ctx.resume().catch(() => {});
+        }
+        const workletCode = 'registerProcessor("raseen-acc-tap", class extends AudioWorkletProcessor { process(inputs) { const c = inputs[0] && inputs[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; } });';
+        const blobUrl = URL.createObjectURL(new Blob([workletCode], { type: 'application/javascript' }));
+        await ctx.audioWorklet.addModule(blobUrl);
+        URL.revokeObjectURL(blobUrl);
+
+        const source = ctx.createMediaStreamSource(stream);
+        const tap = new AudioWorkletNode(ctx, 'raseen-acc-tap');
+        const mute = ctx.createGain();
+        mute.gain.value = 0;
+        tap.connect(mute).connect(ctx.destination);
+        source.connect(tap);
+
+        const inRate = ctx.sampleRate || 48000;
+        const outRate = 16000;
+        const ratio = inRate / outRate;
+        const chunks = [];
+        let pendingChunk = [];
+        let totalOutSamples = 0;
+        const MAX_SAMPLES = outRate * 60 * 15; // 15 min cap
+        let levelAcc = 0;
+        let levelN = 0;
+
+        tap.port.onmessage = (ev) => {
+          const raw = ev.data;
+          if (!raw || !raw.length) return;
+          for (let i = 0; i < raw.length; i += 1) {
+            levelAcc += raw[i] * raw[i];
+          }
+          levelN += raw.length;
+          if (levelN >= inRate / 50) {
+            onLevel(10 * Math.log10(levelAcc / levelN + 1e-12));
+            levelAcc = 0;
+            levelN = 0;
+          }
+          if (totalOutSamples >= MAX_SAMPLES) return;
+          for (let pos = 0; pos < raw.length; pos += ratio) {
+            const idx0 = Math.floor(pos);
+            const idx1 = Math.min(raw.length - 1, idx0 + 1);
+            const frac = pos - idx0;
+            pendingChunk.push(raw[idx0] * (1 - frac) + raw[idx1] * frac);
+            if (pendingChunk.length >= 8000) {
+              chunks.push(new Float32Array(pendingChunk));
+              totalOutSamples += pendingChunk.length;
+              pendingChunk = [];
+            }
+          }
+        };
+
+        return {
+          stop: async () => {
+            tap.port.onmessage = null;
+            stream.getTracks().forEach((t) => t.stop());
+            await ctx.close().catch(() => {});
+            if (pendingChunk.length > 0 && totalOutSamples < MAX_SAMPLES) {
+              chunks.push(new Float32Array(pendingChunk));
+            }
+            return chunks;
+          },
+        };
+      };
+
+      const recMode = startOptions?.mode === 'accuracy' ? 'accuracy' : 'live';
+
       try {
+        if (recMode === 'accuracy') {
+          const preparedForAcc = pendingPreparedMic;
+          pendingPreparedMic = null;
+          const accMic = await startBufferedMicCapture(preparedForAcc, makeOnLevel());
+          if (generation !== myGen) {
+            await accMic.stop().catch(() => {});
+            return;
+          }
+          activeAccuracyCapture = {
+            stop: accMic.stop,
+            validated,
+            validatedPool,
+            target: validated.target,
+          };
+          emit({
+            phase: 'listening',
+            activeTargetId: validated.target.targetId,
+            recitationMode: 'accuracy',
+            micLevel: 0,
+            isSpeaking: false,
+            errorCode: null,
+          });
+          return;
+        }
+
         if (!useSmartDiscovery) {
           await startMemorizationCapture(validated);
           return;
@@ -1001,6 +1161,138 @@ export function createTilawaController(options = {}) {
   async function stop(reason = 'user') {
     return serialize(async () => {
       generation += 1;
+      if (activeAccuracyCapture) {
+        const cap = activeAccuracyCapture;
+        activeAccuracyCapture = null;
+        emit({ phase: 'stopping', micLevel: 0, isSpeaking: false });
+        const recordedChunks = await cap.stop().catch(() => []);
+
+        const isCanceled = reason === 'canceled' || reason === 'navigation' || reason === 'disabled' || reason === 'error';
+        if (isCanceled || recordedChunks.length === 0) {
+          const summary = summarizeVoiceMistakes(checkerById);
+          const fluency = buildFluencySnapshot();
+          const report = cap.target
+            ? {
+              sessionId: `acc-${Date.now()}`,
+              targetId: cap.target.targetId,
+              chunkId: cap.target.chunkId,
+              mode: 'accuracy',
+              status: isCanceled ? 'canceled' : 'completed',
+              reason,
+              checkerById: { ...checkerById },
+              summary,
+              fluency,
+              capabilities,
+            }
+            : null;
+          emit({
+            phase: getEngine().tilawaInstance ? 'ready' : 'idle',
+            progress: getEngine().tilawaInstance ? 1 : 0,
+            loadingStage: null,
+            micLevel: 0,
+            isSpeaking: false,
+            pauseElapsedMs: 0,
+            currentKey: null,
+            discoveryPrefixKeys: [],
+            summary,
+            fluency,
+          });
+          return report;
+        }
+
+        const eng = getEngine();
+        emit({ phase: 'analyzing', progress: 0, loadingStage: 'analyzing' });
+        await new Promise((r) => setTimeout(r, 0));
+
+        let chosen = cap.validated;
+        if (cap.validatedPool.length > 1 && typeof eng.tilawaInstance?.startFreeRecitation === 'function') {
+          let lockedCandidate = null;
+          const disc = eng.tilawaInstance.startFreeRecitation({ confirm: { after: 'delay', ms: 2500 } });
+          const discUnsub = disc.subscribe((ev) => {
+            if (lockedCandidate || ev?.type !== 'position') return;
+            const rawWords = [];
+            if (Array.isArray(ev.observed)) ev.observed.forEach((o) => o?.word && rawWords.push(o.word));
+            if (Array.isArray(ev.hypotheses)) ev.hypotheses.forEach((h) => h?.word && rawWords.push(h.word));
+            const keys = rawWords.map((w) => toTilawaWordKey(w)).filter(Boolean);
+            for (const k of keys) {
+              for (const c of cap.validatedPool) {
+                const idx = c.keyOrder.get(k);
+                if (typeof idx === 'number' && (ev.state === 'locked' || idx <= 6)) {
+                  const score = idx - (Number(c.target.priorityBias) || 0);
+                  if (!lockedCandidate || score < lockedCandidate.score) {
+                    lockedCandidate = { chosen: c, score };
+                  }
+                }
+              }
+            }
+          });
+          const probeCount = Math.min(recordedChunks.length, 16);
+          for (let i = 0; i < probeCount && !lockedCandidate; i += 1) {
+            await disc.pushAudio(recordedChunks[i], 16000).catch(() => []);
+          }
+          await disc.end().catch(() => []);
+          if (typeof discUnsub === 'function') discUnsub();
+          if (lockedCandidate?.chosen) {
+            chosen = lockedCandidate.chosen;
+          }
+        }
+
+        activateMemorizationTarget(chosen);
+        const session = eng.tilawaInstance.startMemorization(
+          {
+            surah: chosen.target.surah,
+            fromAyah: chosen.target.fromAyah,
+            toAyah: chosen.target.toAyah,
+          },
+          { confirm: { after: 'delay', ms: 2500 } }
+        );
+        const unsub = session.subscribe(handleEvent);
+        for (let i = 0; i < recordedChunks.length; i += 1) {
+          const evs = await session.pushAudio(recordedChunks[i], 16000).catch(() => []);
+          if (Array.isArray(evs)) {
+            for (const ev of evs) handleEvent(ev);
+          }
+          if (i % 4 === 3 || i === recordedChunks.length - 1) {
+            emit({ progress: (i + 1) / recordedChunks.length });
+            await new Promise((r) => setTimeout(r, 0));
+          }
+        }
+        const tailEvents = await session.end().catch(() => []);
+        if (Array.isArray(tailEvents)) {
+          for (const ev of tailEvents) handleEvent(ev);
+        }
+        if (typeof unsub === 'function') unsub();
+
+        const summary = summarizeVoiceMistakes(checkerById);
+        const fluency = buildFluencySnapshot();
+        const report = {
+          sessionId: session?.id || `acc-${Date.now()}`,
+          targetId: chosen.target.targetId,
+          chunkId: chosen.target.chunkId,
+          mode: 'accuracy',
+          status: 'completed',
+          reason,
+          checkerById: { ...checkerById },
+          summary,
+          fluency,
+          capabilities,
+        };
+        emit({
+          phase: getEngine().tilawaInstance ? 'ready' : 'idle',
+          progress: 1,
+          loadingStage: null,
+          activeTargetId: chosen.target.targetId,
+          micLevel: 0,
+          isSpeaking: false,
+          pauseElapsedMs: 0,
+          currentKey: null,
+          discoveryPrefixKeys: [],
+          summary,
+          fluency,
+        });
+        return report;
+      }
+
       if (!activeSession && !activeMic) {
         return null;
       }

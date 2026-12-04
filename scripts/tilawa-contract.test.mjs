@@ -665,3 +665,65 @@ test('createTilawaController still records skipped_passage when jumping forward 
     await controller.dispose();
   }
 });
+
+test('createTilawaController accuracy mode buffers audio and evaluates with 2500ms delay policy on stop', async () => {
+  let receivedPolicy = null;
+  let pushedChunks = 0;
+  let emitFn = null;
+  const mockTilawa = {
+    startMemorization: (_passage, policy) => {
+      receivedPolicy = policy;
+      return {
+        id: 'sess-acc',
+        subscribe: (fn) => {
+          emitFn = fn;
+          return () => {};
+        },
+        pushAudio: async () => {
+          pushedChunks += 1;
+          return [];
+        },
+        end: async () => {
+          emitFn?.({
+            type: 'checker',
+            id: 'acc-err-1',
+            state: 'confirmed',
+            errorClass: 'wrong_word',
+            location: { surah: 1, ayah: 1, word: 2 },
+            timeMs: 1800,
+          });
+          return [];
+        },
+      };
+    },
+    listen: async () => ({ stop: async () => [] }),
+    dispose: async () => {},
+  };
+
+  const controller = createTilawaController({
+    createTilawaFn: async () => mockTilawa,
+    loadReferenceFn: async () => MOCK_REF_INDEX,
+  });
+
+  await controller.prepare({ tier: 'full' });
+  const [target] = buildTilawaTargets([
+    { chunkId: 'c1', surahId: 1, ayahs: [{ number: 1, text: 'بسم الله الرحمن الرحيم' }] },
+  ]);
+
+  await controller.start(target, [], {
+    mode: 'accuracy',
+    mockAudioChunks: [new Float32Array(8000), new Float32Array(8000)],
+  });
+
+  assert.equal(controller.getSnapshot().phase, 'listening');
+  assert.equal(pushedChunks, 0);
+
+  const report = await controller.stop('user');
+  assert.equal(receivedPolicy?.confirm?.after, 'delay');
+  assert.equal(receivedPolicy?.confirm?.ms, 2500);
+  assert.equal(pushedChunks, 2);
+  assert.equal(report?.mode, 'accuracy');
+  assert.equal(report?.summary?.confirmedCount, 1);
+
+  await controller.dispose();
+});
