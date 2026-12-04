@@ -33,8 +33,9 @@ export function prewarmTilawaInBackground() {
   if (backgroundPrewarmScheduled || sharedEngine.tilawaInstance || sharedEngine.preparePromise) return;
   backgroundPrewarmScheduled = true;
 
-  const run = () => {
+  const run = async () => {
     if (sharedEngine.tilawaInstance || sharedEngine.preparePromise) return;
+    await evictFullModelCacheOnMobile();
     const ctrl = createTilawaController();
     ctrl.prepare({ tier: getTilawaTier() }).catch(() => {});
   };
@@ -47,11 +48,62 @@ export function prewarmTilawaInBackground() {
 }
 
 /**
+ * Detect whether the current device is a phone, tablet, or low-memory browser.
+ * @returns {boolean}
+ */
+export function isMobileOrLowMemDevice() {
+  try {
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent || '';
+    const isAppleTouch = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+    const isMobileUa = navigator.userAgentData?.mobile ?? /Android|Mobile|Tablet/i.test(ua);
+    const lowMem = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory < 4;
+    return Boolean(isAppleTouch || isMobileUa || lowMem);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * On mobile/low-memory devices, delete any previously cached 68 MB `full` model from Cache API
+ * and clear legacy `'full'` localStorage overrides so the 25 MB `lite` model is used instead.
+ */
+export async function evictFullModelCacheOnMobile() {
+  if (!isMobileOrLowMemDevice()) return 0;
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(TILAWA_TIER_STORAGE_KEY) === 'full') {
+      localStorage.setItem(TILAWA_TIER_STORAGE_KEY, 'lite');
+    }
+  } catch {
+    // Ignore storage cleanup error
+  }
+  let deleted = 0;
+  try {
+    if (typeof caches !== 'undefined') {
+      const cache = await caches.open('tilawa-models');
+      const keys = await cache.keys();
+      for (const req of keys) {
+        if (req?.url && (req.url.includes('tilawa-v2-full') || req.url.includes('full-c16'))) {
+          const ok = await cache.delete(req);
+          if (ok) deleted += 1;
+        }
+      }
+    }
+  } catch {
+    // Ignore Cache API cleanup error
+  }
+  return deleted;
+}
+
+/**
  * Detect whether the current browser is a mobile/tablet or low-memory device
  * where the 25 MB `lite` model runs reliably in WASM instead of the 68 MB `full` model.
  * @returns {'lite'|'full'}
  */
 export function getTilawaTier() {
+  if (isMobileOrLowMemDevice()) {
+    return 'lite';
+  }
   try {
     if (typeof localStorage !== 'undefined') {
       const saved = localStorage.getItem(TILAWA_TIER_STORAGE_KEY);
@@ -59,19 +111,6 @@ export function getTilawaTier() {
     }
   } catch {
     // Ignore storage read error
-  }
-  try {
-    if (typeof navigator !== 'undefined') {
-      const ua = navigator.userAgent || '';
-      const isAppleTouch = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && (navigator.maxTouchPoints || 0) > 1);
-      const isMobileUa = navigator.userAgentData?.mobile ?? /Android|Mobile|Tablet/i.test(ua);
-      const lowMem = typeof navigator.deviceMemory === 'number' && navigator.deviceMemory < 4;
-      if (isAppleTouch || isMobileUa || lowMem) {
-        return 'lite';
-      }
-    }
-  } catch {
-    // Ignore navigator detection error
   }
   return 'full';
 }
@@ -628,6 +667,7 @@ export function createTilawaController(options = {}) {
       }
 
       emit({ phase: 'preparing', tier: requestedTier, progress: 0, loadingStage: 'model', errorCode: null });
+      await evictFullModelCacheOnMobile();
       // Yield one tick so the browser paints the loading indicator before heavy WASM/ONNX work starts
       await new Promise((r) => setTimeout(r, 0));
 
