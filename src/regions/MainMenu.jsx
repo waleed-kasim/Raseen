@@ -64,10 +64,10 @@ function MainMenu({ pagesCount, onStartMode, onShowPages, onSmartReview, onRegul
     }
 
     if (isDev) {
-        tools.push({ 
-            id: 'buildAll', 
-            icon: 'bi-cpu-fill', 
-            label: 'تحديث شامل (Build)', 
+        tools.push({
+            id: 'buildAll',
+            icon: 'bi-cpu-fill',
+            label: 'تحديث شامل (Build)',
             action: handleRunBuild,
             isSpecial: true
         })
@@ -172,7 +172,7 @@ function MainMenu({ pagesCount, onStartMode, onShowPages, onSmartReview, onRegul
                     className={`hero-card blue position-relative ${lockedModes.smartReview ? 'locked-mode-btn' : 'cursor-pointer'}`}
                     onClick={() => {
                         if (!lockedModes.smartReview) {
-                            handleVisit('smartReview'); 
+                            handleVisit('smartReview');
                             onSmartReview()
                         }
                     }}
@@ -194,7 +194,7 @@ function MainMenu({ pagesCount, onStartMode, onShowPages, onSmartReview, onRegul
                         className={`hero-card secondary flex-grow-1 position-relative ${lockedModes.regularReview ? 'locked-mode-btn' : 'cursor-pointer'}`}
                         onClick={() => {
                             if (!lockedModes.regularReview) {
-                                handleVisit('regularReview'); 
+                                handleVisit('regularReview');
                                 onRegularReview()
                             }
                         }}

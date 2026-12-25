@@ -29,6 +29,8 @@ dist-electron/*
 
 .agent-bridge/
 public/tilawa/v2/
+public/tilawa/v3/
+public/tilawa/v6/
 .history/
 tilawa-main/
 data-sources/

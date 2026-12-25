@@ -18,7 +18,7 @@ import BackButton from '../components/ui/BackButton'
 import TutorialOverlay from '../components/ui/TutorialOverlay'
 import ReviewEngine from '../components/game/engine/ReviewEngine'
 import RatingButtons from '../components/ui/RatingButtons'
-import VoiceRecitationBar, { VoiceRecitationButton, VoiceRecitationModeSelector } from '../components/ui/VoiceRecitationBar'
+import VoiceRecitationBar, { VoiceRecitationButton } from '../components/ui/VoiceRecitationBar'
 import { useVoiceRecitation } from '../regions/useVoiceRecitation'
 import { buildTilawaTargets, refineTilawaTargetsByMaskedState } from '../services/tilawaWordMap'
 import { calibrateVoiceWeights } from '../services/tilawaMistakes'
@@ -389,107 +389,26 @@ const MaskedReview = ({ onBack, showToast }) => {
         enabled: status === 'playing' && !!page,
     })
 
-    // Reveal only up to where the reciter actually reached when an Accuracy Mode report completes
-    const lastAccuracyRevealRef = useRef(null)
+    // Pure Tilawa v6 word reveal: reveal the exact word Tilawa v6 locked onto (no gap bridging or replay hacks)
     useEffect(() => {
-        const rep = voice.lastReport
-        if (!rep || rep.status !== 'completed' || rep.mode !== 'accuracy') return
-        if (lastAccuracyRevealRef.current === rep.sessionId) return
-        lastAccuracyRevealRef.current = rep.sessionId
+        if (voice.phase !== 'listening' || !voice.currentKey) return
+        const currentMark = voice.marksByKey?.[voice.currentKey]
+        if (currentMark?.state === 'confirmed') return
 
-        const keysToReveal = new Set(Array.isArray(rep.revealedKeys) ? rep.revealedKeys : [])
-        for (const ev of (rep.summary?.confirmedEvents || [])) {
-            if (Array.isArray(ev.spanKeys)) {
-                ev.spanKeys.forEach((k) => keysToReveal.add(k))
-            } else if (ev.key) {
-                keysToReveal.add(ev.key)
-            }
-        }
-        const wordIdsToReveal = new Set()
-        for (const k of keysToReveal) {
-            const wid = voice.keyToWordId?.get(k)
-            if (wid) wordIdsToReveal.add(wid)
-        }
-        if (wordIdsToReveal.size === 0) return
-
-        const count = words.filter(w => w.isMasked && wordIdsToReveal.has(w.id)).length
-        if (count === 0) return
-
-        setWords(prev => prev.map(w => (
-            w.isMasked && wordIdsToReveal.has(w.id)
-                ? { ...w, isVisible: true, isMasked: false }
-                : w
-        )))
-        setRevealedCount(c => c + count)
-    }, [voice.lastReport, voice.keyToWordId, words])
-
-    // Reveal discovery prefix words (first 1..N words recited to lock Page 2/anchor) + observed word
-    useEffect(() => {
-        if (voice.phase !== 'listening') return
-
-        const indicesToReveal = new Set()
-        if (Array.isArray(voice.discoveryPrefixKeys) && voice.discoveryPrefixKeys.length > 0) {
-            for (const pk of voice.discoveryPrefixKeys) {
-                const wid = voice.keyToWordId?.get(pk)
-                if (!wid) continue
-                const idx = words.findIndex(w => w.id === wid && w.isMasked)
-                if (idx !== -1) indicesToReveal.add(idx)
-            }
-        }
-
-        if (voice.currentKey) {
-            const currentMark = voice.marksByKey?.[voice.currentKey]
-            if (!currentMark || currentMark.state !== 'confirmed') {
-                const bindings = voice.selectedTarget?.bindings || []
-                const activeWordIds = new Set(bindings.map(b => b.wordId))
-                const observedWordId = voice.keyToWordId?.get(voice.currentKey) || null
-                const obsIdx = observedWordId ? words.findIndex(w => w.id === observedWordId) : -1
-                const observedOrder = bindings.findIndex(b => b.key === voice.currentKey)
-
-                if (obsIdx !== -1 && words[obsIdx]?.isMasked) {
-                    indicesToReveal.add(obsIdx)
-                }
-
-                // Bridge tiny 1..3-word natural gaps so fast/short words never stay masked behind the reciter
-                if (observedOrder !== -1) {
-                    const firstMaskedIdx = words.findIndex(
-                        w => w.isMasked && (activeWordIds.size === 0 || activeWordIds.has(w.id)) && voice.wordIdToKey.has(w.id)
-                    )
-                    if (firstMaskedIdx !== -1) {
-                        const expectedKey = voice.wordIdToKey.get(words[firstMaskedIdx].id)
-                        const expectedOrder = bindings.findIndex(b => b.key === expectedKey)
-                        const gap = expectedOrder !== -1 ? observedOrder - expectedOrder : -1
-                        if (gap >= 0 && gap <= 4) {
-                            for (let o = expectedOrder; o <= observedOrder; o += 1) {
-                                const b = bindings[o]
-                                if (!b) continue
-                                const mark = voice.marksByKey?.[b.key]
-                                if (mark?.state === 'confirmed') continue
-                                const wIdx = words.findIndex(w => w.id === b.wordId && w.isMasked)
-                                if (wIdx !== -1) indicesToReveal.add(wIdx)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (indicesToReveal.size === 0) return
+        const observedWordId = voice.keyToWordId?.get(voice.currentKey) || null
+        if (!observedWordId) return
+        const obsIdx = words.findIndex(w => w.id === observedWordId && w.isMasked)
+        if (obsIdx === -1) return
 
         setWords(prev => {
-            let changed = false
+            if (!prev[obsIdx] || !prev[obsIdx].isMasked) return prev
             const updated = [...prev]
-            for (const idx of indicesToReveal) {
-                if (updated[idx] && updated[idx].isMasked) {
-                    updated[idx] = { ...updated[idx], isVisible: true, isMasked: false }
-                    changed = true
-                }
-            }
-            return changed ? updated : prev
+            updated[obsIdx] = { ...updated[obsIdx], isVisible: true, isMasked: false }
+            return updated
         })
-        setRevealedCount(c => c + indicesToReveal.size)
+        setRevealedCount(c => c + 1)
         if (isPaused) setIsPaused(false)
-    }, [voice.phase, voice.currentKey, voice.discoveryPrefixKeys, voice.marksByKey, voice.wordIdToKey, voice.keyToWordId, voice.selectedTarget, words, isPaused])
+    }, [voice.phase, voice.currentKey, voice.marksByKey, voice.keyToWordId, words, isPaused])
 
     // Next masked word waiting for voice reveal + 20s auto-reveal fallback
     const nextWaitingWordId = useMemo(() => {
@@ -1973,8 +1892,6 @@ const MaskedReview = ({ onBack, showToast }) => {
                                     </div>
                                 </div>
 
-                                <VoiceRecitationModeSelector idPrefix="masked-review" />
-
                                 <div id="masked-review-annotation-borders-group" className="col-12">
                                     <label className="form-label text-muted small mb-1">حواف المربعات المخفية للملاحظات والصعوبة</label>
                                     <div className="d-flex gap-2">
@@ -2009,27 +1926,20 @@ const MaskedReview = ({ onBack, showToast }) => {
                     <VoiceRecitationBar
                         idPrefix="masked-review"
                         phase={voice.phase}
-                        tier={voice.tier}
                         progress={voice.progress}
                         loadingStage={voice.loadingStage}
                         micLevel={voice.micLevel}
                         isSpeaking={voice.isSpeaking}
+                        pauseElapsedMs={voice.pauseElapsedMs}
+                        showFirstLetterHint={voice.showFirstLetterHint}
                         error={voice.error}
-                        targetLabel={voice.selectedTarget?.label || ''}
-                        targets={voice.targets}
-                        selectedTargetId={voice.selectedTargetId}
                         confirmedCount={voice.confirmedCount}
                         confirmedEvents={voice.confirmedEvents}
                         keyToWordText={voice.keyToWordText}
                         countsByClass={voice.countsByClass}
-                        fluency={voice.fluency}
                         lastReport={voice.lastReport}
                         suggestion={voice.suggestion}
-                        canSelectTarget={voice.targets.length > 1}
-                        onSelectTarget={voice.selectTarget}
-                        onPrepare={voice.prepare}
-                        onStart={voice.start}
-                        onStop={voice.stop}
+                        onCancelPrepare={voice.cancelPrepare}
                         onDismissLatestMistake={voice.dismissLatestMistake}
                         onDismissMistakeById={voice.dismissMistakeById}
                         subscribeMicLevel={voice.subscribeMicLevel}
@@ -2042,7 +1952,7 @@ const MaskedReview = ({ onBack, showToast }) => {
                         ref={engineRef}
                         pages={mode === 'twopage' ? pagePairs : allPages}
                         initialIndex={mode === 'twopage' ? Math.floor(allPages.findIndex(p => p.id === page?.id) / 2) : allPages.findIndex(p => p.id === page?.id)}
-                        viewMode="horizontal"
+                        viewMode={mode === 'twopage' ? 'bookflip' : 'horizontal'}
                         onBeforeIndexChange={(dir) => handleNavigationAttempt(dir)}
                         renderPage={(pOrPair, isActive) => {
                             if (mode === 'twopage') {

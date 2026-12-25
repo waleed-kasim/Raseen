@@ -11,7 +11,7 @@ import BackButton from '../components/ui/BackButton'
 import TutorialOverlay from '../components/ui/TutorialOverlay'
 import ReviewEngine from '../components/game/engine/ReviewEngine'
 import RatingButtons from '../components/ui/RatingButtons'
-import VoiceRecitationBar, { VoiceRecitationButton, VoiceRecitationModeSelector } from '../components/ui/VoiceRecitationBar'
+import VoiceRecitationBar, { VoiceRecitationButton } from '../components/ui/VoiceRecitationBar'
 import { useVoiceRecitation } from '../regions/useVoiceRecitation'
 import { buildTilawaTargets } from '../services/tilawaWordMap'
 import { calibrateVoiceWeights } from '../services/tilawaMistakes'
@@ -632,7 +632,6 @@ const RegularReview = ({ onBack, showToast }) => {
                                         </button>
                                     </div>
                                 </div>
-                                <VoiceRecitationModeSelector idPrefix="regular-review" />
                             </div>
                         </div>
                     </div>
@@ -653,27 +652,20 @@ const RegularReview = ({ onBack, showToast }) => {
                     <VoiceRecitationBar
                         idPrefix="regular-review"
                         phase={voice.phase}
-                        tier={voice.tier}
                         progress={voice.progress}
                         loadingStage={voice.loadingStage}
                         micLevel={voice.micLevel}
                         isSpeaking={voice.isSpeaking}
+                        pauseElapsedMs={voice.pauseElapsedMs}
+                        showFirstLetterHint={voice.showFirstLetterHint}
                         error={voice.error}
-                        targetLabel={voice.selectedTarget?.label || ''}
-                        targets={voice.targets}
-                        selectedTargetId={voice.selectedTargetId}
                         confirmedCount={voice.confirmedCount}
                         confirmedEvents={voice.confirmedEvents}
                         keyToWordText={voice.keyToWordText}
                         countsByClass={voice.countsByClass}
-                        fluency={voice.fluency}
                         lastReport={voice.lastReport}
                         suggestion={voice.suggestion}
-                        canSelectTarget={voice.targets.length > 1}
-                        onSelectTarget={voice.selectTarget}
-                        onPrepare={voice.prepare}
-                        onStart={voice.start}
-                        onStop={voice.stop}
+                        onCancelPrepare={voice.cancelPrepare}
                         onDismissLatestMistake={voice.dismissLatestMistake}
                         onDismissMistakeById={voice.dismissMistakeById}
                         subscribeMicLevel={voice.subscribeMicLevel}

@@ -23,10 +23,10 @@ protocol.registerSchemesAsPrivileged([
     }
 ]);
 
-function getTilawaAssetRoot() {
+function getTilawaAssetRoot(versionDir = 'v6') {
     return app.isPackaged
-        ? path.join(__dirname, '..', 'dist', 'tilawa', 'v2')
-        : path.join(__dirname, '..', 'public', 'tilawa', 'v2');
+        ? path.join(__dirname, '..', 'dist', 'tilawa', versionDir)
+        : path.join(__dirname, '..', 'public', 'tilawa', versionDir);
 }
 
 function getTilawaMimeType(relPath) {
@@ -39,20 +39,23 @@ function getTilawaMimeType(relPath) {
 }
 
 function registerTilawaAssetProtocol() {
-    const rootDir = getTilawaAssetRoot();
-    let allowlist = new Set();
-    try {
-        const manifestPath = path.join(rootDir, 'asset-manifest.json');
-        if (fs.existsSync(manifestPath)) {
-            const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-            if (parsed && Array.isArray(parsed.files)) {
-                allowlist = new Set(parsed.files.map((f) => f.path));
-                allowlist.add('asset-manifest.json');
+    const versionConfigs = ['v6'].map((versionDir) => {
+        const rootDir = getTilawaAssetRoot(versionDir);
+        let allowlist = new Set();
+        try {
+            const manifestPath = path.join(rootDir, 'asset-manifest.json');
+            if (fs.existsSync(manifestPath)) {
+                const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+                if (parsed && Array.isArray(parsed.files)) {
+                    allowlist = new Set(parsed.files.map((f) => f.path));
+                    allowlist.add('asset-manifest.json');
+                }
             }
+        } catch (err) {
+            console.error(`Failed to load tilawa ${versionDir} asset-manifest.json:`, err);
         }
-    } catch (err) {
-        console.error('Failed to load tilawa asset-manifest.json:', err);
-    }
+        return { prefix: `/tilawa/${versionDir}/`, rootDir, allowlist };
+    });
 
     protocol.handle('raseen-tilawa', (request) => {
         if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -64,15 +67,19 @@ function registerTilawaAssetProtocol() {
         } catch {
             return new Response('Bad Request', { status: 400 });
         }
-        if (parsedUrl.hostname !== 'bundle' || !parsedUrl.pathname.startsWith('/tilawa/v2/')) {
+        if (parsedUrl.hostname !== 'bundle') {
             return new Response('Forbidden', { status: 403 });
         }
-        const relPath = decodeURIComponent(parsedUrl.pathname.slice('/tilawa/v2/'.length));
-        if (!relPath || relPath.includes('..') || relPath.includes('\\') || !allowlist.has(relPath)) {
+        const cfg = versionConfigs.find((c) => parsedUrl.pathname.startsWith(c.prefix));
+        if (!cfg) {
+            return new Response('Forbidden', { status: 403 });
+        }
+        const relPath = decodeURIComponent(parsedUrl.pathname.slice(cfg.prefix.length));
+        if (!relPath || relPath.includes('..') || relPath.includes('\\') || !cfg.allowlist.has(relPath)) {
             return new Response('Not Found', { status: 404 });
         }
-        const resolved = path.resolve(rootDir, relPath);
-        const normalizedRoot = path.resolve(rootDir) + path.sep;
+        const resolved = path.resolve(cfg.rootDir, relPath);
+        const normalizedRoot = path.resolve(cfg.rootDir) + path.sep;
         if (!resolved.startsWith(normalizedRoot) || !fs.existsSync(resolved)) {
             return new Response('Not Found', { status: 404 });
         }

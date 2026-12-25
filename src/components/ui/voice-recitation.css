@@ -276,6 +276,31 @@
   color: #e9d5ff;
 }
 
+.voice-recitation-bar__tajweed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(6, 182, 212, 0.16);
+  border: 1px solid rgba(34, 211, 238, 0.45);
+  color: #67e8f9;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.voice-recitation-bar__mistake-chip--pronunciation {
+  background: rgba(6, 182, 212, 0.14);
+  border-color: rgba(34, 211, 238, 0.48);
+  color: #a5f3fc;
+}
+
+.voice-recitation-bar__mistake-chip--pronunciation:hover {
+  background: rgba(6, 182, 212, 0.26);
+  border-color: rgba(103, 232, 249, 0.8);
+  color: #ecfeff;
+}
+
 .voice-recitation-bar__suggestion {
   display: inline-flex;
   align-items: center;

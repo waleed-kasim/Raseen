@@ -1,15 +1,45 @@
 import { toTilawaWordKey } from './tilawaWordMap.js';
 
 /**
- * Pure T1 reducer and SRS policy for Tilawa checker events.
+ * Pure reducer and SRS policy for Tilawa v6 word-only memorization checker events.
+ * Tajweed/pronunciation events are strictly rejected per Council Spec (`docs/TILAWA_ENGINE_SPEC.md`).
  */
 
-export const TILAWA_ERROR_CLASSES = Object.freeze([
+export const TILAWA_MEMORIZATION_CLASSES = Object.freeze([
   'wrong_word',
   'omitted_word',
   'added_word',
   'skipped_passage',
 ]);
+
+export const TILAWA_PRONUNCIATION_CLASSES = Object.freeze([
+  'short_vowel',
+  'long_vowel',
+  'vowel_length',
+  'consonant_h_ha',
+  'consonant_ain_hamza',
+  'consonant_sad_sin',
+  'consonant_dad_dal',
+  'consonant_ta_ta',
+  'consonant_qaf_kaf',
+  'consonant_dhal_zay',
+  'consonant_tha_sin',
+  'consonant_zha_dhal',
+  'consonant_kha_ha',
+  'consonant_shin_sin',
+  'consonant_other',
+  'missing_shadda',
+  'madd_natural',
+  'tafkheem',
+  'ghunna',
+  'qalqalah',
+]);
+
+export const TILAWA_ERROR_CLASSES = TILAWA_MEMORIZATION_CLASSES;
+
+export function isPronunciationErrorClass(errorClass) {
+  return TILAWA_PRONUNCIATION_CLASSES.includes(errorClass);
+}
 
 export const RECALL_LEVELS = Object.freeze({
   1: { level: 1, key: 'smooth', label: 'متقن' },
@@ -20,7 +50,7 @@ export const RECALL_LEVELS = Object.freeze({
 });
 
 /**
- * Classify a pause duration (ms) into 5 recall difficulty levels (1 = smooth .. 5 = stuck).
+ * Classify a silence duration (ms) into 5 recall difficulty levels (1 = smooth .. 5 = stuck).
  * @param {number} elapsedMs
  * @returns {1 | 2 | 3 | 4 | 5}
  */
@@ -33,17 +63,37 @@ export function classifyRecallPauseLevel(elapsedMs) {
 }
 
 /**
- * Reduce a single Tilawa `checker` event into a Map/Record keyed by `event.id`.
- * - `suspected`: provisional mark
- * - `confirmed`: persistent mark for the session
- * - `resolved`: removes that event's mark and count immediately (self-correction)
- * - `uncertain`: never counts, removes any prior provisional mark for that id
+ * Build a dynamic Arabic label for a skipped span:
+ * - 1-2 words: "نسيان كلمة" / "نسيان كلمتين"
+ * - 3+ words inside one ayah: "تجاوز مقطع (X كلمات)"
+ * - full single ayah or multi-ayah span: "تجاوز آية Y" / "تجاوز آيات Y–Z"
+ */
+export function formatSkipRangeLabel(spanKeys = [], errorClass = 'skipped_passage') {
+  const keys = Array.isArray(spanKeys) ? spanKeys.filter(Boolean) : [];
+  if (errorClass === 'omitted_word' || (keys.length > 0 && keys.length <= 2 && errorClass !== 'skipped_passage')) {
+    return keys.length === 2 ? 'نسيان كلمتين' : 'نسيان كلمة';
+  }
+  if (keys.length === 0) return 'تجاوز مقطع';
+  const ayahs = Array.from(new Set(keys.map((k) => Number(String(k).split(':')[1])).filter((n) => n > 0))).sort((a, b) => a - b);
+  if (ayahs.length > 1) {
+    return `تجاوز آيات ${ayahs[0]}–${ayahs[ayahs.length - 1]}`;
+  }
+  if (ayahs.length === 1 && keys.length >= 4) {
+    return `تجاوز آية ${ayahs[0]}`;
+  }
+  return `تجاوز مقطع (${keys.length} كلمات)`;
+}
+
+/**
+ * Reduce a single Tilawa v6 `checker` event into a Record keyed by `event.id`.
+ * Strictly word-only memorization: ignores all pronunciation/tajweed classes and `preRevealedKeys`.
  * @param {Record<string, object>} current
  * @param {object} event
  * @param {Set<string> | null} [allowedKeys]
+ * @param {Set<string> | null} [preRevealedKeys]
  * @returns {Record<string, object>}
  */
-export function applyVoiceCheckerEvent(current, event, allowedKeys = null) {
+export function applyVoiceCheckerEvent(current, event, allowedKeys = null, preRevealedKeys = null) {
   const prev = current && typeof current === 'object' ? current : {};
   if (!event || event.type !== 'checker' || !event.id) return prev;
 
@@ -57,29 +107,55 @@ export function applyVoiceCheckerEvent(current, event, allowedKeys = null) {
     return next;
   }
 
-  if (state !== 'suspected' && state !== 'confirmed') {
+  if (state !== 'suspected' && state !== 'due' && state !== 'confirmed') {
     return prev;
   }
 
-  const errorClass = TILAWA_ERROR_CLASSES.includes(event.errorClass)
-    ? event.errorClass
+  const rawClass = String(event.errorClass || '');
+  // Hard word-only lock: reject all tajweed/pronunciation events
+  if (isPronunciationErrorClass(rawClass)) {
+    return prev;
+  }
+  const errorClass = TILAWA_MEMORIZATION_CLASSES.includes(rawClass)
+    ? rawClass
     : 'wrong_word';
 
   const existing = prev[id];
   const rawKey = toTilawaWordKey(event.location);
   const key = rawKey || null;
-  const spanKeys = Array.isArray(event.spanKeys) && event.spanKeys.length > 0
-    ? event.spanKeys.filter((k) => !allowedKeys || allowedKeys.has(k))
+  if (allowedKeys && key && !allowedKeys.has(key)) {
+    return prev;
+  }
+  if (preRevealedKeys && key && preRevealedKeys.has(key)) {
+    return prev;
+  }
+
+  const rawSpan = Array.isArray(event.spanKeys) && event.spanKeys.length > 0
+    ? event.spanKeys.filter((k) => (!allowedKeys || allowedKeys.has(k)) && (!preRevealedKeys || !preRevealedKeys.has(k)))
     : null;
+  const spanKeys = rawSpan && rawSpan.length > 0 ? rawSpan : (existing?.spanKeys || null);
+  const rangeLabel = spanKeys && (errorClass === 'skipped_passage' || errorClass === 'omitted_word')
+    ? formatSkipRangeLabel(spanKeys, errorClass)
+    : (existing?.rangeLabel || null);
+  const isApproximateSpan = Boolean(event.isApproximateSpan ?? existing?.isApproximateSpan ?? false);
+
   const expected = typeof event.expected === 'string' && event.expected.trim()
     ? event.expected.trim()
     : (existing?.expected || null);
+  const observed = typeof event.observed === 'string' && event.observed.trim()
+    ? event.observed.trim()
+    : (existing?.observed || null);
+  const confidence = typeof event.confidence === 'number'
+    ? event.confidence
+    : (existing?.confidence ?? null);
+
   if (
     existing &&
     existing.state === state &&
     existing.errorClass === errorClass &&
     existing.key === key &&
-    JSON.stringify(existing.spanKeys || null) === JSON.stringify(spanKeys || existing?.spanKeys || null)
+    existing.rangeLabel === rangeLabel &&
+    JSON.stringify(existing.spanKeys || null) === JSON.stringify(spanKeys || null)
   ) {
     return prev;
   }
@@ -90,9 +166,14 @@ export function applyVoiceCheckerEvent(current, event, allowedKeys = null) {
       id,
       state,
       errorClass,
+      isPronunciation: false,
       key,
+      spanKeys,
+      rangeLabel,
+      isApproximateSpan,
       expected,
-      spanKeys: spanKeys || existing?.spanKeys || null,
+      observed,
+      confidence,
       occurrence: event.occurrence ?? null,
       timeMs: typeof event.timeMs === 'number' ? event.timeMs : null,
     },
@@ -100,44 +181,18 @@ export function applyVoiceCheckerEvent(current, event, allowedKeys = null) {
 }
 
 /**
- * Remove any checker entries whose mapped key is in `keysToClear` (used when a reciter backtracks to self-correct).
- * @param {Record<string, object>} checkerById
- * @param {Iterable<string>} keysToClear
- * @returns {Record<string, object>}
- */
-export function clearErrorsForKeys(checkerById, keysToClear) {
-  if (!checkerById || typeof checkerById !== 'object') return checkerById;
-  const clearSet = new Set(Array.from(keysToClear || []).filter(Boolean));
-  if (clearSet.size === 0) return checkerById;
-
-  let changed = false;
-  const next = {};
-  for (const [id, entry] of Object.entries(checkerById)) {
-    if (entry && entry.key && clearSet.has(entry.key)) {
-      changed = true;
-      continue;
-    }
-    next[id] = entry;
-  }
-  return changed ? next : checkerById;
-}
-
-/**
- * Removes the most recently recorded mistake from checkerById,
- * prioritizing confirmed mistakes before suspected ones.
- * @param {Record<string, object>} checkerById
- * @returns {{ nextCheckerById: Record<string, object>, dismissed: object|null }}
+ * Removes the most recently recorded confirmed memorization mistake from checkerById.
  */
 export function dismissLatestVoiceMistake(checkerById) {
   if (!checkerById || typeof checkerById !== 'object') {
     return { nextCheckerById: checkerById, dismissed: null };
   }
 
-  const entries = Object.entries(checkerById).filter(([, entry]) => Boolean(entry));
+  const entries = Object.entries(checkerById).filter(([, entry]) => Boolean(entry) && !entry.isPronunciation);
   const confirmed = entries.filter(([, entry]) => entry.state === 'confirmed');
   const pool = confirmed.length > 0
     ? confirmed
-    : entries.filter(([, entry]) => entry.state === 'suspected');
+    : entries.filter(([, entry]) => entry.state === 'due' || entry.state === 'suspected');
 
   if (pool.length === 0) {
     return { nextCheckerById: checkerById, dismissed: null };
@@ -157,19 +212,13 @@ export function dismissLatestVoiceMistake(checkerById) {
     }
   }
 
-  const nextCheckerById = {};
-  for (const [id, entry] of entries) {
-    if (id === bestId) continue;
-    nextCheckerById[id] = entry;
-  }
+  const nextCheckerById = { ...checkerById };
+  delete nextCheckerById[bestId];
   return { nextCheckerById, dismissed: bestEntry };
 }
 
 /**
  * Removes a specific mistake entry by its id from checkerById.
- * @param {Record<string, object>} checkerById
- * @param {string|number} mistakeId
- * @returns {{ nextCheckerById: Record<string, object>, dismissed: object|null }}
  */
 export function dismissVoiceMistakeById(checkerById, mistakeId) {
   if (!checkerById || typeof checkerById !== 'object' || mistakeId == null) {
@@ -180,39 +229,14 @@ export function dismissVoiceMistakeById(checkerById, mistakeId) {
     return { nextCheckerById: checkerById, dismissed: null };
   }
   const dismissed = checkerById[targetId];
-  const nextCheckerById = {};
-  for (const [id, entry] of Object.entries(checkerById)) {
-    if (id === targetId || !entry) continue;
-    nextCheckerById[id] = entry;
-  }
+  const nextCheckerById = { ...checkerById };
+  delete nextCheckerById[targetId];
   return { nextCheckerById, dismissed };
 }
 
 /**
- * Promote any unresolved `suspected` mistakes to `confirmed` at the end of an Accuracy Mode evaluation
- * (after the reciter has finished the passage and had full opportunity to self-correct).
- * @param {Record<string, object>} checkerById
- * @returns {Record<string, object>}
- */
-export function promoteSuspectedMistakes(checkerById) {
-  if (!checkerById || typeof checkerById !== 'object') return checkerById;
-  let changed = false;
-  const next = {};
-  for (const [id, entry] of Object.entries(checkerById)) {
-    if (entry && entry.state === 'suspected') {
-      changed = true;
-      next[id] = { ...entry, state: 'confirmed' };
-    } else {
-      next[id] = entry;
-    }
-  }
-  return changed ? next : checkerById;
-}
-
-/**
- * Summarize checker state into counts and per-word mark overlays.
- * Distinct confirmed IDs at one word remain distinct in `confirmedEvents`.
- * @param {Record<string, object>} checkerById
+ * Summarize memorization checker state into counts and per-word mark overlays
+ * (marking full `spanKeys` for skipped passages and omitted spans).
  */
 export function summarizeVoiceMistakes(checkerById) {
   const countsByClass = {
@@ -231,34 +255,37 @@ export function summarizeVoiceMistakes(checkerById) {
   }
 
   for (const entry of Object.values(checkerById)) {
-    if (!entry) continue;
+    if (!entry || entry.isPronunciation || isPronunciationErrorClass(entry.errorClass)) continue;
+
+    const keysToMark = Array.isArray(entry.spanKeys) && entry.spanKeys.length > 0
+      ? entry.spanKeys
+      : (entry.key ? [entry.key] : []);
+
     if (entry.state === 'confirmed') {
       confirmedCount += 1;
       if (entry.errorClass in countsByClass) {
         countsByClass[entry.errorClass] += 1;
       }
       confirmedEvents.push(entry);
-      const keysToMark = Array.isArray(entry.spanKeys) && entry.spanKeys.length > 0
-        ? entry.spanKeys
-        : (entry.key ? [entry.key] : []);
       for (const mk of keysToMark) {
         const existing = marksByKey[mk];
         marksByKey[mk] = {
           state: 'confirmed',
           errorClass: entry.errorClass,
+          rangeLabel: entry.rangeLabel || null,
+          isApproximateSpan: Boolean(entry.isApproximateSpan),
           count: (existing?.count || 0) + 1,
         };
       }
-    } else if (entry.state === 'suspected') {
+    } else if (entry.state === 'due' || entry.state === 'suspected') {
       suspectedCount += 1;
-      const keysToMark = Array.isArray(entry.spanKeys) && entry.spanKeys.length > 0
-        ? entry.spanKeys
-        : (entry.key ? [entry.key] : []);
       for (const mk of keysToMark) {
         if (!marksByKey[mk] || marksByKey[mk].state !== 'confirmed') {
           marksByKey[mk] = {
-            state: 'suspected',
+            state: entry.state === 'due' ? 'suspected' : 'suspected',
             errorClass: entry.errorClass,
+            rangeLabel: entry.rangeLabel || null,
+            isApproximateSpan: Boolean(entry.isApproximateSpan),
             count: marksByKey[mk]?.count || 1,
           };
         }
@@ -266,13 +293,7 @@ export function summarizeVoiceMistakes(checkerById) {
     }
   }
 
-  return {
-    confirmedCount,
-    suspectedCount,
-    countsByClass,
-    confirmedEvents,
-    marksByKey,
-  };
+  return { confirmedCount, suspectedCount, countsByClass, confirmedEvents, marksByKey };
 }
 
 const RECALL_PENALTY_BY_LEVEL = { 1: 0, 2: 0.25, 3: 0.6, 4: 1.45, 5: 1.85 };
@@ -294,9 +315,6 @@ function clampWeight(name, value) {
   return Number(Math.max(b.min, Math.min(b.max, num)).toFixed(3));
 }
 
-/**
- * Read bounded voice rating calibration weights from localStorage.
- */
 export function getVoiceCalibrationWeights() {
   const defaults = {
     errorWeight: VOICE_WEIGHT_BOUNDS.errorWeight.default,
@@ -322,11 +340,6 @@ export function getVoiceCalibrationWeights() {
   }
 }
 
-/**
- * Bounded adaptive update when user submits a manual grade that differs from the voice suggestion.
- * Never exceeds VOICE_WEIGHT_BOUNDS regardless of how many ratings are submitted.
- * @param {{ suggestion?: object | null, report?: object | null, userGrade: number, currentWeights?: object, persist?: boolean }} params
- */
 export function calibrateVoiceWeights({ suggestion = null, report = null, userGrade, currentWeights = null, persist = true } = {}) {
   const grade = Number(userGrade);
   const weights = currentWeights ? { ...currentWeights } : getVoiceCalibrationWeights();
@@ -334,7 +347,7 @@ export function calibrateVoiceWeights({ suggestion = null, report = null, userGr
   if (!report && !suggestion) return weights;
 
   const expectedGrade = suggestion?.suggestedGrade ?? 5;
-  const diff = expectedGrade - grade; // > 0 => user was stricter; < 0 => user was more lenient
+  const diff = expectedGrade - grade;
   if (diff === 0) return weights;
 
   const direction = diff > 0 ? 1 : -1;
@@ -371,12 +384,6 @@ export function calibrateVoiceWeights({ suggestion = null, report = null, userGr
   return next;
 }
 
-/**
- * Read-only SRS grade suggestion for a finalized VoiceReport on an exact chunkId.
- * Combines confirmed errors, skipped passages, 5-level recall pauses, backtracks, and self-corrections,
- * using bounded user-calibrated weights.
- * @param {{ report?: object | null, chunkId?: string, weights?: object | null }} params
- */
 export function suggestVoiceRatingForReport({ report, chunkId, weights = null } = {}) {
   if (!report || !chunkId || report.chunkId !== chunkId) return null;
   if (report.status !== 'completed') return null;
@@ -393,7 +400,6 @@ export function suggestVoiceRatingForReport({ report, chunkId, weights = null } 
 
   const fluency = report.fluency || {};
   const maxRecallLevel = Number(fluency.maxRecallLevel || 1);
-  // Only count unjustified/hesitation backtracks (not normal waqf/ibtida' repetitions)
   const backtrackCount = Number(fluency.unjustifiedBacktrackCount ?? fluency.backtrackCount ?? 0);
   const selfCorrectionCount = Number(fluency.selfCorrectionCount || 0);
 

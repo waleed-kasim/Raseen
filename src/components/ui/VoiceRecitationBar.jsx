@@ -1,9 +1,8 @@
 import { useState, useEffect } from 'react';
-import { getTilawaRecitationMode, setTilawaRecitationMode } from '../../services/tilawaService';
 import './voice-recitation.css';
 
 const ERROR_CLASS_SHORT = {
-  wrong_word: 'تبديل',
+  wrong_word: 'تبديل كلمة',
   omitted_word: 'نسيان',
   added_word: 'زيادة',
   skipped_passage: 'تجاوز',
@@ -16,6 +15,11 @@ const ERROR_MESSAGES = {
   MODEL_OOM_HINT: 'الذاكرة غير كافية لتشغيل محرك التلاوة الصوتي على هذا الجهاز.',
   INVALID_RANGE: 'نطاق الآيات الحالي غير قابل للمطابقة الصوتية.',
   TOKEN_COUNT_MISMATCH: 'اختلاف في تقسيم كلمات الآية عن المرجع الصوتي.',
+  ABORTED: 'تم إلغاء تشغيل التسميع الصوتي.',
+  NOT_PREPARED: 'لم تكتمل تهيئة محرك التلاوة الصوتي بعد.',
+  REFERENCE_UNAVAILABLE: 'المرجع الصوتي غير متوفر حالياً. يمكنك المتابعة بالمراجعة اليدوية.',
+  SURAH_NOT_IN_REFERENCE: 'السورة الحالية غير متوفرة في المرجع الصوتي.',
+  AYAH_NOT_IN_REFERENCE: 'الآية الحالية غير متوفرة في المرجع الصوتي.',
   MODEL_OR_SESSION_ERROR: 'تعذر تشغيل محرك التلاوة الصوتي.',
 };
 
@@ -38,16 +42,13 @@ export function VoiceRecitationButton({
   onStop,
 }) {
   const prefix = idPrefix || 'review';
-  const isPreparing = phase === 'preparing' || phase === 'starting' || phase === 'stopping' || phase === 'analyzing';
+  const isPreparing = phase === 'preparing' || phase === 'starting' || phase === 'stopping';
   const isListening = phase === 'listening';
 
   let actionLabel = compact ? '' : 'تسميع';
   let actionIcon = 'bi-mic-fill';
   if (phase === 'preparing' || phase === 'starting') {
     actionLabel = compact ? '' : 'جاري التحميل...';
-    actionIcon = 'bi-arrow-repeat voice-recitation-bar__spin';
-  } else if (phase === 'analyzing') {
-    actionLabel = compact ? '' : 'جاري التحليل...';
     actionIcon = 'bi-arrow-repeat voice-recitation-bar__spin';
   } else if (phase === 'stopping') {
     actionLabel = '';
@@ -75,47 +76,6 @@ export function VoiceRecitationButton({
         </span>
       )}
     </button>
-  );
-}
-
-/**
- * Compact T2 selector for Tilawa recitation mode inside review settings panels.
- */
-export function VoiceRecitationModeSelector({ idPrefix = 'review' }) {
-  const [mode, setMode] = useState(() => getTilawaRecitationMode());
-
-  const handleSelect = (nextMode) => {
-    if (setTilawaRecitationMode(nextMode)) {
-      setMode(nextMode);
-    }
-  };
-
-  return (
-    <div id={`${idPrefix}-voice-mode-group`} className="col-12">
-      <label className="form-label text-muted small mb-1">وضع التسميع الصوتي</label>
-      <div className="d-flex gap-2">
-        <button
-          id={`${idPrefix}-voice-mode-live`}
-          type="button"
-          className={`btn btn-sm flex-grow-1 ${mode === 'live' ? 'btn-warning' : 'btn-outline-secondary'}`}
-          onClick={() => handleSelect('live')}
-          title="يكشف الكلمات ويرصد الأخطاء لحظياً أثناء التلاوة"
-        >
-          <i className="bi bi-lightning-charge-fill me-1" aria-hidden="true"></i>
-          مباشر (كلمة بكلمة)
-        </button>
-        <button
-          id={`${idPrefix}-voice-mode-accuracy`}
-          type="button"
-          className={`btn btn-sm flex-grow-1 ${mode === 'accuracy' ? 'btn-warning' : 'btn-outline-secondary'}`}
-          onClick={() => handleSelect('accuracy')}
-          title="يسجّل التلاوة كاملة بهدوء ثم يقيّمها بدقة أعلى عند الإيقاف"
-        >
-          <i className="bi bi-bullseye me-1" aria-hidden="true"></i>
-          وضع الدقة (بعد الانتهاء)
-        </button>
-      </div>
-    </div>
   );
 }
 
@@ -161,8 +121,7 @@ function VoiceMicMeter({ prefix, subscribeMicLevel, initialLevel = 0, initialSpe
 }
 
 /**
- * Controlled T2 UI status tray for offline Tilawa voice recitation.
- * Renders only while actively listening, reporting results, showing errors, or selecting targets.
+ * Controlled, zero-friction T2 UI status tray for locked word-only Tilawa v6 Lite voice recitation.
  */
 export default function VoiceRecitationBar({
   idPrefix,
@@ -171,6 +130,8 @@ export default function VoiceRecitationBar({
   loadingStage = null,
   micLevel = 0,
   isSpeaking = false,
+  pauseElapsedMs = 0,
+  showFirstLetterHint = false,
   subscribeMicLevel = null,
   error = null,
   confirmedCount = 0,
@@ -179,11 +140,12 @@ export default function VoiceRecitationBar({
   countsByClass = null,
   lastReport = null,
   suggestion = null,
+  onCancelPrepare = null,
   onDismissLatestMistake = null,
   onDismissMistakeById = null,
 }) {
   const prefix = idPrefix || 'review';
-  const isPreparing = phase === 'preparing' || phase === 'starting' || phase === 'stopping' || phase === 'analyzing';
+  const isPreparing = phase === 'preparing' || phase === 'starting' || phase === 'stopping';
   const isListening = phase === 'listening';
 
   const errorText = phase === 'error' && error
@@ -197,6 +159,8 @@ export default function VoiceRecitationBar({
     return null;
   }
 
+  const pausePct = Math.min(100, Math.round((Math.max(0, pauseElapsedMs) / 21000) * 100));
+
   return (
     <section
       id={`${prefix}-voice`}
@@ -209,32 +173,56 @@ export default function VoiceRecitationBar({
           <div id={`${prefix}-voice-loading`} className="voice-recitation-bar__loading" role="status" aria-live="polite">
             <i id={`${prefix}-voice-loading-icon`} className="bi bi-arrow-repeat voice-recitation-bar__spin" aria-hidden="true"></i>
             <span id={`${prefix}-voice-loading-text`} className="voice-recitation-bar__loading-text">
-              {phase === 'analyzing'
-                ? `جاري تحليل التلاوة بدقة${progress > 0 ? ` (${Math.round(progress * 100)}%)` : '...'}`
-                : phase === 'stopping'
-                  ? 'جاري إنهاء التسميع...'
-                  : loadingStage === 'warmup'
-                    ? 'جاري تهيئة محرك الصوت...'
-                    : phase === 'starting'
-                      ? 'جاري تشغيل الميكروفون...'
-                      : `جاري تحميل خدمة التسميع${progress > 0 ? ` (${Math.round(progress * 100)}%)` : '...'}`}
+              {phase === 'stopping'
+                ? 'جاري إنهاء التسميع...'
+                : loadingStage === 'warmup'
+                  ? 'جاري تهيئة محرك الصوت...'
+                  : phase === 'starting'
+                    ? 'جاري تشغيل الميكروفون...'
+                    : `جاري تجهيز التسميع الصوتي${progress > 0 ? ` (${Math.round(progress * 100)}%)` : '...'}`}
             </span>
             <div id={`${prefix}-voice-loading-track`} className="voice-recitation-bar__loading-track" aria-hidden="true">
               <div
                 id={`${prefix}-voice-loading-fill`}
                 className={`voice-recitation-bar__loading-fill ${loadingStage === 'warmup' || phase === 'starting' || progress <= 0 ? 'voice-recitation-bar__loading-fill--indeterminate' : ''}`}
-                style={{ width: progress > 0 && loadingStage !== 'warmup' && (phase === 'preparing' || phase === 'analyzing') ? `${Math.round(progress * 100)}%` : '38%' }}
+                style={{ width: progress > 0 && loadingStage !== 'warmup' && phase === 'preparing' ? `${Math.round(progress * 100)}%` : '38%' }}
               />
             </div>
+            {(phase === 'preparing' || phase === 'starting') && typeof onCancelPrepare === 'function' && (
+              <button
+                id={`${prefix}-voice-cancel-loading`}
+                type="button"
+                className="voice-recitation-bar__dismiss-btn"
+                onClick={onCancelPrepare}
+                title="إلغاء التحميل والعودة للمراجعة اليدوية"
+              >
+                إلغاء
+              </button>
+            )}
           </div>
         )}
         {isListening && (
-          <VoiceMicMeter
-            prefix={prefix}
-            subscribeMicLevel={subscribeMicLevel}
-            initialLevel={micLevel}
-            initialSpeaking={isSpeaking}
-          />
+          <>
+            <VoiceMicMeter
+              prefix={prefix}
+              subscribeMicLevel={subscribeMicLevel}
+              initialLevel={micLevel}
+              initialSpeaking={isSpeaking}
+            />
+            {pauseElapsedMs >= 3000 && (
+              <div
+                id={`${prefix}-voice-pause-track`}
+                className="voice-recitation-bar__loading-track"
+                title={showFirstLetterHint ? 'تلميح أول حرف' : 'انتظار للتذكّر'}
+                aria-label="تقدّم عدّاد الصمت"
+              >
+                <div
+                  className="voice-recitation-bar__loading-fill"
+                  style={{ width: `${pausePct}%` }}
+                />
+              </div>
+            )}
+          </>
         )}
       </div>
 
@@ -257,17 +245,18 @@ export default function VoiceRecitationBar({
           <span
             id={`${prefix}-voice-count`}
             className="voice-recitation-bar__count"
-            title={countsByClass ? `تبديل: ${countsByClass.wrong_word || 0} | نسيان: ${countsByClass.omitted_word || 0} | تجاوز آية: ${countsByClass.skipped_passage || 0}` : undefined}
+            title={countsByClass ? `تبديل: ${countsByClass.wrong_word || 0} | نسيان: ${countsByClass.omitted_word || 0} | زيادة: ${countsByClass.added_word || 0} | تجاوز: ${countsByClass.skipped_passage || 0}` : undefined}
           >
             <i id={`${prefix}-voice-count-icon`} className="bi bi-x-circle" aria-hidden="true"></i>
             <span id={`${prefix}-voice-count-value`} className="voice-recitation-bar__count-value">
               أخطاء: {confirmedCount}
-              {countsByClass && (countsByClass.skipped_passage > 0 || countsByClass.omitted_word > 0 || countsByClass.wrong_word > 0) ? (
+              {countsByClass && (countsByClass.skipped_passage > 0 || countsByClass.omitted_word > 0 || countsByClass.wrong_word > 0 || countsByClass.added_word > 0) ? (
                 <>
                   {' ('}
                   {[
                     countsByClass.wrong_word > 0 ? `تبديل ${countsByClass.wrong_word}` : '',
                     countsByClass.omitted_word > 0 ? `نسيان ${countsByClass.omitted_word}` : '',
+                    countsByClass.added_word > 0 ? `زيادة ${countsByClass.added_word}` : '',
                     countsByClass.skipped_passage > 0 ? `تجاوز ${countsByClass.skipped_passage}` : '',
                   ].filter(Boolean).join(' • ')}
                   {')'}
@@ -313,8 +302,8 @@ export default function VoiceRecitationBar({
             ></i>
             <span id={`${prefix}-voice-report-text`} className="voice-recitation-bar__report-text">
               {(lastReport.summary?.confirmedCount || 0) === 0
-                ? 'تلاوة متقنة بدون أخطاء — المقترح: ممتاز (5)'
-                : `انتهى التسميع: ${lastReport.summary.confirmedCount} أخطاء`}
+                ? 'تلاوة متقنة بدون أخطاء حفظ'
+                : `انتهى التسميع: ${lastReport.summary.confirmedCount} أخطاء حفظ`}
             </span>
           </span>
         )}
@@ -329,18 +318,19 @@ export default function VoiceRecitationBar({
         )}
       </div>
 
-      {!isListening && !isPreparing && confirmedEvents.length > 0 && typeof onDismissMistakeById === 'function' && (
+      {/* Keep mistake chips visible and one-tap dismissible BOTH during and after listening */}
+      {!isPreparing && confirmedEvents.length > 0 && typeof onDismissMistakeById === 'function' && (
         <div id={`${prefix}-voice-mistake-list`} className="voice-recitation-bar__mistake-list" aria-label="الأخطاء المسجلة — اضغط على أي خطأ لرفضه">
           {confirmedEvents.map((ev, idx) => {
             const wordText =
-              (ev.key && keyToWordText?.get(ev.key)) ||
-              (ev.expected ? String(ev.expected).trim().split(/\s+/)[0] : '') ||
-              '';
+              (ev.key && keyToWordText?.get(ev.key)) || '';
             const ayahPart = ev.key ? ev.key.split(':')[1] : '';
-            const clsLabel = ERROR_CLASS_SHORT[ev.errorClass] || 'خطأ';
-            const label = wordText
-              ? `${wordText} (${clsLabel})`
-              : `${ayahPart ? `آية ${ayahPart} • ` : ''}${clsLabel}`;
+            const clsLabel = ev.rangeLabel || ERROR_CLASS_SHORT[ev.errorClass] || 'خطأ';
+            const label = ev.rangeLabel
+              ? ev.rangeLabel
+              : (wordText
+                ? `${wordText} (${clsLabel})`
+                : `${ayahPart ? `آية ${ayahPart} • ` : ''}${clsLabel}`);
             return (
               <button
                 key={ev.id || `${ev.key}-${idx}`}
@@ -348,7 +338,7 @@ export default function VoiceRecitationBar({
                 type="button"
                 className={`voice-recitation-bar__mistake-chip voice-recitation-bar__mistake-chip--${ev.errorClass || 'wrong_word'}`}
                 onClick={() => onDismissMistakeById(ev.id)}
-                title={`رفض هذا الخطأ: ${label}`}
+                title={`اضغط لإزالة هذا الخطأ: ${label}`}
               >
                 <span className="voice-recitation-bar__mistake-chip-text">{label}</span>
                 <i className="bi bi-x-lg" aria-hidden="true"></i>

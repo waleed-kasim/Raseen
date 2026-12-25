@@ -138,12 +138,28 @@ export function buildTilawaTargets(chunks) {
 }
 
 /**
- * Build a compact { [surah]: { [ayah]: wordCount } } index from ref-v3.json or an existing map.
+ * Build a compact { [surah]: { [ayah]: wordCount } } index from ref-v6-45.json (packedAyahs) or legacy maps.
  * @param {any} rawReference
  * @returns {Record<number, Record<number, number>>}
  */
 export function buildCompactReferenceIndex(rawReference) {
   if (!rawReference || typeof rawReference !== 'object') return {};
+
+  // Tilawa v6 ref-v6-45.json format: { packedAyahs: [[surah, ayah, wordIdxs[], ...], ...] }
+  if (Array.isArray(rawReference.packedAyahs)) {
+    const index = {};
+    for (const entry of rawReference.packedAyahs) {
+      if (!Array.isArray(entry) || entry.length < 3) continue;
+      const surahNum = Number(entry[0]);
+      const ayahNum = Number(entry[1]);
+      const count = Array.isArray(entry[2]) ? entry[2].length : 0;
+      if (surahNum > 0 && ayahNum > 0 && count > 0) {
+        if (!index[surahNum]) index[surahNum] = {};
+        index[surahNum][ayahNum] = count;
+      }
+    }
+    return index;
+  }
 
   // Already compact index: { "1": { "1": 4, ... } }
   if (!Array.isArray(rawReference.surahs) && !Array.isArray(rawReference.ayahs) && !Array.isArray(rawReference.words)) {
@@ -284,11 +300,8 @@ export function validateTilawaTarget(target, referenceIndex) {
 }
 
 /**
- * Refines Tilawa targets using the current masked/revealed word state:
- * 1. If a contiguous prefix of words is already revealed before the first masked word,
- *    advance the target directly to that frontier ayah so memorization locks immediately.
- * 2. Otherwise, if an isolated mid-page word was revealed as a peek, add an anchor candidate
- *    starting there with a positive priority bias for smart discovery.
+ * Compute word-level starting frontier and `preRevealedKeys` when a contiguous prefix
+ * of words is already revealed before the first masked word (even mid-ayah).
  * @param {Array<object>} baseTargets
  * @param {Array<object>} words
  * @returns {Array<object>}
@@ -315,39 +328,48 @@ export function refineTilawaTargetsByMaskedState(baseTargets = [], words = []) {
     }
 
     const firstMaskedIdx = targetWords.findIndex((w) => w.isMasked);
-
     if (firstMaskedIdx > 0) {
-      // Everything before firstMaskedIdx is already revealed -> start directly at the unrevealed frontier
-      const frontierAyah = targetWords[firstMaskedIdx].ayahNumber;
+      const firstMasked = targetWords[firstMaskedIdx];
+      const frontierAyah = firstMasked.ayahNumber;
+      const preRevealedWordIds = new Set(targetWords.slice(0, firstMaskedIdx).map((w) => w.id));
+      const preRevealedKeys = t.bindings
+        .filter((b) => preRevealedWordIds.has(b.wordId))
+        .map((b) => b.key);
+
+      const frontierBindingIdx = t.bindings.findIndex((b) => b.wordId === firstMasked.id);
+      const anchor = {
+        ayah: frontierAyah,
+        wordIdx: frontierBindingIdx >= 0 ? frontierBindingIdx : 0,
+      };
+
       if (frontierAyah > t.fromAyah) {
         refined.push({
           ...t,
           fromAyah: frontierAyah,
+          anchor,
+          preRevealedKeys: preRevealedKeys.filter((k) => {
+            const ayahPart = Number(String(k).split(':')[1]);
+            return ayahPart >= frontierAyah;
+          }),
           bindings: t.bindings.filter((b) => b.ayah >= frontierAyah),
           allBindings: t.allBindings || t.bindings,
-          priorityBias: 2,
         });
         continue;
       }
-      refined.push(t);
+
+      refined.push({
+        ...t,
+        anchor,
+        preRevealedKeys,
+      });
       continue;
     }
 
-    // Start of target is still masked: keep base target, plus optional mid-page peek anchor
-    refined.push(t);
-    if (firstMaskedIdx === 0) {
-      const peekHit = targetWords.find((w) => !w.isMasked && w.ayahNumber > t.fromAyah);
-      if (peekHit) {
-        refined.push({
-          ...t,
-          targetId: `${t.targetId}:anchor:${peekHit.ayahNumber}`,
-          fromAyah: peekHit.ayahNumber,
-          bindings: t.bindings.filter((b) => b.ayah >= peekHit.ayahNumber),
-          allBindings: t.allBindings || t.bindings,
-          priorityBias: 1,
-        });
-      }
-    }
+    refined.push({
+      ...t,
+      anchor: { ayah: t.fromAyah, wordIdx: 0 },
+      preRevealedKeys: [],
+    });
   }
 
   return refined;

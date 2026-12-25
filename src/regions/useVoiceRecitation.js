@@ -1,12 +1,23 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { createTilawaController, getTilawaRecitationMode, getTilawaTier, prepareTilawaMicrophone } from '../services/tilawaService';
+import {
+  createTilawaController,
+  prepareTilawaMicrophone,
+} from '../services/tilawaService';
 import { dismissLatestVoiceMistake, dismissVoiceMistakeById, summarizeVoiceMistakes } from '../services/tilawaMistakes';
 import { SRSService } from '../services/srs';
 import { recordVoiceSessionStats } from '../services/statsService';
 
+const EMPTY_SUMMARY = {
+  confirmedCount: 0,
+  suspectedCount: 0,
+  countsByClass: { wrong_word: 0, omitted_word: 0, added_word: 0, skipped_passage: 0 },
+  confirmedEvents: [],
+  marksByKey: {},
+};
+
 /**
- * T3 React controller binding a review group's displayed targets to T1 tilawaService.
- * Stops capture on target change, reviewKey change, hidden document, or unmount.
+ * T3 React controller binding a review group's displayed targets to the locked Tilawa v6 Lite service.
+ * Word-only memorization — no tajweed, no engine switcher.
  */
 export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) {
   const controllerRef = useRef(null);
@@ -17,13 +28,14 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
   const [reportState, setReportState] = useState({ reviewKey, reports: {} });
   const [snapshot, setSnapshot] = useState(() => ({
     phase: 'idle',
-    tier: getTilawaTier(),
     progress: 0,
     loadingStage: null,
     micLevel: 0,
     isSpeaking: false,
+    pauseElapsedMs: 0,
+    showFirstLetterHint: false,
     currentKey: null,
-    summary: { confirmedCount: 0, suspectedCount: 0, countsByClass: {}, confirmedEvents: [], marksByKey: {} },
+    summary: EMPTY_SUMMARY,
     capabilities: null,
     errorCode: null,
   }));
@@ -61,7 +73,6 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
     [targets, activeTargetId]
   );
 
-  // Build quick wordId <-> canonical key lookup across all candidate targets
   const { wordIdToKey, keyToWordId, keyToWordText } = useMemo(() => {
     const w2k = new Map();
     const k2w = new Map();
@@ -104,46 +115,47 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
   }, []);
 
   const prepare = useCallback(async () => {
-    await getController().prepare({ tier: getTilawaTier() });
+    await getController().prepare();
   }, [getController]);
+
+  const cancelPrepare = useCallback(() => {
+    controllerRef.current?.cancelPrepare?.();
+  }, []);
 
   const start = useCallback(async () => {
     if (!selectedTarget || !enabled) return;
-    // Capture AudioContext + Mic synchronously inside the click gesture (required on iOS/Android)
     const preparedMic = prepareTilawaMicrophone();
     try {
       const ctrl = getController();
       const snap = ctrl.getSnapshot();
-      const recMode = getTilawaRecitationMode();
-      const wantedTier = recMode === 'accuracy' ? 'full' : getTilawaTier();
-      if (snap.phase !== 'ready' || snap.tier !== wantedTier) {
-        await ctrl.prepare({ tier: wantedTier });
+      if (snap.phase !== 'ready') {
+        await ctrl.prepare();
       }
-      await ctrl.start(selectedTarget, targets, { prepared: preparedMic, mode: recMode });
+      await ctrl.start(selectedTarget, {
+        prepared: preparedMic,
+        preRevealedKeys: selectedTarget.preRevealedKeys || [],
+      });
     } catch (err) {
       preparedMic?.release?.();
       throw err;
     }
-  }, [getController, selectedTarget, targets, enabled]);
+  }, [getController, selectedTarget, enabled]);
 
   const selectTarget = useCallback(async (nextId) => {
     await stop('target-change');
     setSelectedTargetId(nextId);
   }, [stop]);
 
-  // Stop capture when reviewKey changes
   useEffect(() => {
     stop('navigation');
   }, [reviewKey, stop]);
 
-  // Stop capture when disabled
   useEffect(() => {
     if (!enabled) {
       stop('disabled');
     }
   }, [enabled, stop]);
 
-  // Dispose controller on unmount
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -230,26 +242,25 @@ export function useVoiceRecitation({ reviewKey, targets = [], enabled = true }) 
     keyToWordId,
     keyToWordText,
     phase: snapshot.phase,
-    tier: snapshot.tier,
-    recitationMode: snapshot.recitationMode || getTilawaRecitationMode(),
     progress: snapshot.progress,
     loadingStage: snapshot.loadingStage || null,
     micLevel: snapshot.micLevel || 0,
     isSpeaking: Boolean(snapshot.isSpeaking),
     pauseElapsedMs: snapshot.pauseElapsedMs || 0,
+    showFirstLetterHint: Boolean(snapshot.showFirstLetterHint),
     error: snapshot.errorCode,
     currentKey: snapshot.currentKey,
-    discoveryPrefixKeys: snapshot.discoveryPrefixKeys || [],
     marksByKey: snapshot.summary?.marksByKey || {},
     recallMarksByKey: snapshot.fluency?.recallMarksByKey || {},
-    fluency: snapshot.fluency || { recallMarksByKey: {}, maxRecallLevel: 1, backtrackCount: 0, selfCorrectionCount: 0 },
+    fluency: snapshot.fluency || { recallMarksByKey: {}, maxRecallLevel: 1, backtrackCount: 0, unjustifiedBacktrackCount: 0, selfCorrectionCount: 0 },
     confirmedCount: snapshot.summary?.confirmedCount || 0,
     confirmedEvents: snapshot.summary?.confirmedEvents || [],
-    countsByClass: snapshot.summary?.countsByClass || { wrong_word: 0, omitted_word: 0, added_word: 0, skipped_passage: 0 },
+    countsByClass: snapshot.summary?.countsByClass || EMPTY_SUMMARY.countsByClass,
     reportsByTarget,
     lastReport: selectedTarget ? (reportsByTarget[selectedTarget.targetId] || null) : null,
     suggestion,
     prepare,
+    cancelPrepare,
     start,
     stop,
     selectTarget,

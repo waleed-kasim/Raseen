@@ -11,16 +11,16 @@ import {
   applyVoiceCheckerEvent,
   calibrateVoiceWeights,
   classifyRecallPauseLevel,
-  clearErrorsForKeys,
   dismissLatestVoiceMistake,
   dismissVoiceMistakeById,
+  formatSkipRangeLabel,
   summarizeVoiceMistakes,
   suggestVoiceRatingForReport,
   VOICE_WEIGHT_BOUNDS,
 } from '../src/services/tilawaMistakes.js';
 import { aggregateWeeklyMistakes, computeWeeklyDashboard } from '../src/services/statsService.js';
 import { applyKashidaToWord, computeLineKashidaCounts, distributeMushafLines, findKashidaSlots, getOpeningMushafLayout, isStandardMushafPage } from '../src/core/mushafLayout.js';
-import { createTilawaController, getTilawaTier, setTilawaTier } from '../src/services/tilawaService.js';
+import { createTilawaController, TILAWA_CONFIRM_DELAY_MS } from '../src/services/tilawaService.js';
 
 const MOCK_REF_INDEX = {
   1: { 1: 4, 2: 4, 3: 2 },
@@ -209,7 +209,7 @@ test('createTilawaController stops late mic handle if stopped before listen reso
     loadReferenceFn: async () => MOCK_REF_INDEX,
   });
 
-  await controller.prepare({ tier: 'full' });
+  await controller.prepare();
   const [target] = buildTilawaTargets([
     { chunkId: 'c1', surahId: 1, ayahs: [{ number: 1, text: 'بسم الله الرحمن الرحيم' }] },
   ]);
@@ -240,21 +240,57 @@ test('Masked reveal rule: forward position jump must not expose intervening word
   assert.equal(shouldReveal, false);
 });
 
-test('getTilawaTier defaults to full when localStorage is unavailable', () => {
-  assert.equal(getTilawaTier(), 'full');
-  assert.equal(setTilawaTier('invalid'), false);
+test('formatSkipRangeLabel distinguishes omission (1-2 words) from passage skip (3+ / ayah / multi-ayah)', () => {
+  assert.equal(formatSkipRangeLabel(['1:1:1'], 'omitted_word'), 'نسيان كلمة');
+  assert.equal(formatSkipRangeLabel(['1:1:1', '1:1:2'], 'omitted_word'), 'نسيان كلمتين');
+  assert.equal(formatSkipRangeLabel(['1:1:1', '1:1:2', '1:1:3'], 'skipped_passage'), 'تجاوز مقطع (3 كلمات)');
+  assert.equal(formatSkipRangeLabel(['1:2:1', '1:2:2', '1:2:3', '1:2:4'], 'skipped_passage'), 'تجاوز آية 2');
+  assert.equal(formatSkipRangeLabel(['2:4:1', '2:4:2', '2:5:1'], 'skipped_passage'), 'تجاوز آيات 4–5');
 });
 
-test('buildCompactReferenceIndex parses ref-v3.json { ayahs: [{ s, a, w }] } format', () => {
+test('buildCompactReferenceIndex parses ref-v6-45.json packedAyahs format', () => {
   const compact = buildCompactReferenceIndex({
-    version: 'ref-v3',
-    ayahs: [
-      { s: 1, a: 1, w: ['بِسْمِ', 'ٱللَّهِ', 'ٱلرَّحْمَـٰنِ', 'ٱلرَّحِيمِ'] },
-      { s: 112, a: 1, w: ['قُلْ', 'هُوَ', 'ٱللَّهُ', 'أَحَدٌ'] },
+    version: 'ref-v6-45',
+    packedAyahs: [
+      [1, 1, [0, 1, 2, 3], 'test'],
+      [112, 1, [4, 5, 6, 7], 'test'],
     ],
   });
   assert.equal(compact[1][1], 4);
   assert.equal(compact[112][1], 4);
+});
+
+test('word-only lock rejects all pronunciation/tajweed events and filters preRevealedKeys', () => {
+  const allowed = new Set(['1:1:1', '1:1:2', '1:1:3', '1:1:4']);
+  const preRevealed = new Set(['1:1:1']);
+  let state = {};
+  state = applyVoiceCheckerEvent(state, {
+    type: 'checker',
+    id: 'p1',
+    state: 'confirmed',
+    errorClass: 'madd_natural',
+    location: { surah: 1, ayah: 1, word: 3 },
+  }, allowed, preRevealed);
+  state = applyVoiceCheckerEvent(state, {
+    type: 'checker',
+    id: 'pre-err',
+    state: 'confirmed',
+    errorClass: 'omitted_word',
+    location: { surah: 1, ayah: 1, word: 1 },
+  }, allowed, preRevealed);
+  state = applyVoiceCheckerEvent(state, {
+    type: 'checker',
+    id: 'm1',
+    state: 'confirmed',
+    errorClass: 'wrong_word',
+    location: { surah: 1, ayah: 1, word: 2 },
+  }, allowed, preRevealed);
+
+  const summary = summarizeVoiceMistakes(state);
+  assert.equal(summary.confirmedCount, 1);
+  assert.equal(summary.marksByKey['1:1:1'], undefined);
+  assert.equal(summary.marksByKey['1:1:2']?.errorClass, 'wrong_word');
+  assert.equal(summary.marksByKey['1:1:3'], undefined);
 });
 
 test('classifyRecallPauseLevel maps pause durations across 5 severity levels and affects SRS suggestion', () => {
@@ -302,22 +338,28 @@ test('calibrateVoiceWeights adapts to user pattern within strict hard bounds', (
   assert.equal(w.selfCorrectionWeight, VOICE_WEIGHT_BOUNDS.selfCorrectionWeight.min);
 });
 
-test('clearErrorsForKeys removes errors on expected word when reciter backtracks', () => {
-  let state = {};
-  state = applyVoiceCheckerEvent(state, {
-    type: 'checker', id: 'err-expected', state: 'confirmed', errorClass: 'wrong_word',
-    location: { surah: 1, ayah: 1, word: 4 },
-  });
-  state = applyVoiceCheckerEvent(state, {
-    type: 'checker', id: 'err-earlier', state: 'confirmed', errorClass: 'wrong_word',
-    location: { surah: 1, ayah: 1, word: 1 },
-  });
-  assert.equal(summarizeVoiceMistakes(state).confirmedCount, 2);
+test('refineTilawaTargetsByMaskedState advances directly to unmasked frontier when prefix is revealed', () => {
+  const base = buildTilawaTargets([
+    {
+      chunkId: 'c1',
+      surahId: 1,
+      ayahs: [
+        { number: 1, text: 'بسم الله الرحمن الرحيم' },
+        { number: 2, text: 'الحمد لله رب العالمين' },
+        { number: 3, text: 'الرحمن الرحيم' },
+      ],
+    },
+  ]);
 
-  const cleared = clearErrorsForKeys(state, ['1:1:4']);
-  assert.equal(summarizeVoiceMistakes(cleared).confirmedCount, 1);
-  assert.equal(Boolean(cleared['err-earlier']), true);
-  assert.equal(Boolean(cleared['err-expected']), false);
+  const contiguousWords = [
+    { id: '1_1_0', ayahNumber: 1, isMasked: false },
+    { id: '1_2_0', ayahNumber: 2, isMasked: false },
+    { id: '1_3_0', ayahNumber: 3, isMasked: true },
+  ];
+  const frontierRefined = refineTilawaTargetsByMaskedState(base, contiguousWords);
+  assert.equal(frontierRefined.length, 1);
+  assert.equal(frontierRefined[0].fromAyah, 3);
+  assert.ok(frontierRefined[0].bindings.every((b) => b.ayah >= 3));
 });
 
 test('aggregateWeeklyMistakes stacks repeated mistakes within 7 days and excludes older entries', () => {
@@ -468,254 +510,19 @@ test('dismissLatestVoiceMistake removes only the most recent confirmed mistake a
   assert.equal(summarizeVoiceMistakes(second.nextCheckerById).confirmedCount, 0);
 });
 
-test('createTilawaController ignores late checker errors on already-passed words behind highWaterMarkIdx', async () => {
+test('createTilawaController enforces word-only v6 policy and anti-spoiler reveal gate', async () => {
   let emitSessionEvent = null;
-  const mockTilawa = {
-    startMemorization: () => ({
-      id: 'sess-passed',
-      subscribe: (fn) => {
-        emitSessionEvent = fn;
-        return () => {};
-      },
-      end: async () => [],
-    }),
-    listen: async () => ({ stop: async () => [] }),
-    dispose: async () => {},
-  };
-
-  const controller = createTilawaController({
-    createTilawaFn: async () => mockTilawa,
-    loadReferenceFn: async () => ({
-      1: { 1: 4, 2: 4, 3: 4, 4: 4, 5: 4, 6: 4 },
-    }),
-  });
-
-  await controller.prepare({ tier: 'full' });
-  const [target] = buildTilawaTargets([
-    {
-      chunkId: 'c1',
-      surahId: 1,
-      ayahs: [
-        { number: 1, text: 'بسم الله الرحمن الرحيم' },
-        { number: 2, text: 'الحمد لله رب العالمين' },
-        { number: 3, text: 'الرحمن الرحيم مالك يوم' },
-        { number: 4, text: 'الدين إياك نعبد وإياك' },
-        { number: 5, text: 'نستعين اهدنا الصراط المستقيم' },
-        { number: 6, text: 'صراط الذين أنعمت عليهم' },
-      ],
-    },
-  ]);
-
-  await controller.start(target);
-  try {
-    // Advance progress sequentially 22 words ahead of 1:1:1
-    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 1, word: 4 } }] });
-    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 2, word: 4 } }] });
-    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 3, word: 4 } }] });
-    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 4, word: 4 } }] });
-    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 5, word: 4 } }] });
-    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 6, word: 3 } }] });
-
-    // Late brand-new checker event 22 words behind on already-recited 1:1:1 must be ignored
-    emitSessionEvent({
-      type: 'checker',
-      id: 'late-1',
-      state: 'confirmed',
-      errorClass: 'wrong_word',
-      location: { surah: 1, ayah: 1, word: 1 },
-      timeMs: 4000,
-    });
-
-    assert.equal(controller.getSnapshot().summary.confirmedCount, 0);
-  } finally {
-    await controller.stop('user');
-    await controller.dispose();
-  }
-});
-
-test('refineTilawaTargetsByMaskedState advances directly to unmasked frontier when prefix is revealed', () => {
-  const base = buildTilawaTargets([
-    {
-      chunkId: 'c1',
-      surahId: 1,
-      ayahs: [
-        { number: 1, text: 'بسم الله الرحمن الرحيم' },
-        { number: 2, text: 'الحمد لله رب العالمين' },
-        { number: 3, text: 'الرحمن الرحيم' },
-      ],
-    },
-  ]);
-
-  const contiguousWords = [
-    { id: '1_1_0', ayahNumber: 1, isMasked: false },
-    { id: '1_2_0', ayahNumber: 2, isMasked: false },
-    { id: '1_3_0', ayahNumber: 3, isMasked: true },
-  ];
-  const frontierRefined = refineTilawaTargetsByMaskedState(base, contiguousWords);
-  assert.equal(frontierRefined.length, 1);
-  assert.equal(frontierRefined[0].fromAyah, 3);
-  assert.ok(frontierRefined[0].bindings.every((b) => b.ayah >= 3));
-
-  const peekWords = [
-    { id: '1_1_0', ayahNumber: 1, isMasked: true },
-    { id: '1_2_0', ayahNumber: 2, isMasked: true },
-    { id: '1_3_0', ayahNumber: 3, isMasked: false },
-  ];
-  const peekRefined = refineTilawaTargetsByMaskedState(base, peekWords);
-  assert.equal(peekRefined.length, 2);
-  assert.equal(peekRefined[0].fromAyah, 1);
-  assert.equal(peekRefined[1].fromAyah, 3);
-  assert.equal(peekRefined[1].priorityBias, 1);
-});
-
-test('smart discovery populates discoveryPrefixKeys for words recited before lock', async () => {
-  let emitDiscovery = null;
-  const mockTilawa = {
-    startFreeRecitation: () => ({
-      id: 'disc-1',
-      subscribe: (fn) => {
-        emitDiscovery = fn;
-        return () => {};
-      },
-      end: async () => [],
-    }),
-    startMemorization: () => ({
-      id: 'mem-1',
-      subscribe: () => () => {},
-      end: async () => [],
-    }),
-    listen: async () => ({ stop: async () => [] }),
-    dispose: async () => {},
-  };
-
-  const controller = createTilawaController({
-    createTilawaFn: async () => mockTilawa,
-    loadReferenceFn: async () => MOCK_REF_INDEX,
-  });
-
-  await controller.prepare({ tier: 'full' });
-  const targets = buildTilawaTargets([
-    { chunkId: 'c1', surahId: 1, ayahs: [{ number: 1, text: 'بسم الله الرحمن الرحيم' }] },
-    { chunkId: 'c2', surahId: 112, ayahs: [{ number: 1, text: 'قل هو الله أحد' }] },
-  ]);
-
-  await controller.start(targets[0], targets);
-  try {
-    // Reciter starts on target 2 (112:1) and locks at word 3 ('الله')
-    emitDiscovery({
-      type: 'position',
-      state: 'locked',
-      observed: [{ word: { surah: 112, ayah: 1, word: 3 } }],
-    });
-    await new Promise((r) => setTimeout(r, 20));
-    const snap = controller.getSnapshot();
-    assert.equal(snap.activeTargetId, targets[1].targetId);
-    assert.deepEqual(snap.discoveryPrefixKeys, ['112:1:1', '112:1:2', '112:1:3']);
-  } finally {
-    await controller.stop('user');
-    await controller.dispose();
-  }
-});
-
-test('createTilawaController still records skipped_passage when jumping forward over unrecited ayahs', async () => {
-  let emitSessionEvent = null;
-  const mockTilawa = {
-    startMemorization: () => ({
-      id: 'sess-skip',
-      subscribe: (fn) => {
-        emitSessionEvent = fn;
-        return () => {};
-      },
-      end: async () => [],
-    }),
-    listen: async () => ({ stop: async () => [] }),
-    dispose: async () => {},
-  };
-
-  const controller = createTilawaController({
-    createTilawaFn: async () => mockTilawa,
-    loadReferenceFn: async () => MOCK_REF_INDEX,
-  });
-
-  await controller.prepare({ tier: 'full' });
-  const [target] = buildTilawaTargets([
-    {
-      chunkId: 'c1',
-      surahId: 1,
-      ayahs: [
-        { number: 1, text: 'بسم الله الرحمن الرحيم' },
-        { number: 2, text: 'الحمد لله رب العالمين' },
-        { number: 3, text: 'الرحمن الرحيم' },
-      ],
-    },
-  ]);
-
-  await controller.start(target);
-  try {
-    // Reciter starts at 1:1:1, then skips Ayah 2 and jumps to 1:3:2 (2 consecutive hits to confirm jump)
-    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 1, word: 1 } }] });
-    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 3, word: 2 } }] });
-    emitSessionEvent({ type: 'position', state: 'locked', observed: [{ word: { surah: 1, ayah: 3, word: 2 } }] });
-
-    emitSessionEvent({
-      type: 'checker',
-      id: 'skip-1',
-      state: 'confirmed',
-      errorClass: 'skipped_passage',
-      location: { surah: 1, ayah: 2, word: 1 },
-      expected: 'الحمد لله رب العالمين',
-      timeMs: 3200,
-    });
-
-    const summary = controller.getSnapshot().summary;
-    assert.equal(summary.confirmedCount, 1);
-    assert.equal(summary.countsByClass.skipped_passage, 1);
-    assert.equal(summary.marksByKey['1:2:1']?.errorClass, 'skipped_passage');
-    assert.equal(summary.marksByKey['1:2:2']?.errorClass, 'skipped_passage');
-    assert.equal(summary.marksByKey['1:2:3']?.errorClass, 'skipped_passage');
-    assert.equal(summary.marksByKey['1:2:4']?.errorClass, 'skipped_passage');
-  } finally {
-    await controller.stop('user');
-    await controller.dispose();
-  }
-});
-
-test('createTilawaController accuracy mode buffers audio and evaluates with 2500ms delay policy on stop', async () => {
   let receivedPolicy = null;
-  let pushedChunks = 0;
-  let emitFn = null;
   const mockTilawa = {
     startMemorization: (_passage, policy) => {
       receivedPolicy = policy;
       return {
-        id: 'sess-acc',
+        id: 'sess-pure-v6',
         subscribe: (fn) => {
-          emitFn = fn;
+          emitSessionEvent = fn;
           return () => {};
         },
-        pushAudio: async () => {
-          pushedChunks += 1;
-          return [];
-        },
-        end: async () => {
-          emitFn?.({
-            type: 'checker',
-            id: 'acc-err-1',
-            state: 'confirmed',
-            errorClass: 'wrong_word',
-            location: { surah: 1, ayah: 1, word: 2 },
-            timeMs: 1800,
-          });
-          emitFn?.({
-            type: 'checker',
-            id: 'acc-err-2',
-            state: 'suspected',
-            errorClass: 'omitted_word',
-            location: { surah: 1, ayah: 1, word: 3 },
-            timeMs: 2100,
-          });
-          return [];
-        },
+        end: async () => [],
       };
     },
     listen: async () => ({ stop: async () => [] }),
@@ -727,27 +534,49 @@ test('createTilawaController accuracy mode buffers audio and evaluates with 2500
     loadReferenceFn: async () => MOCK_REF_INDEX,
   });
 
-  await controller.prepare({ tier: 'full' });
+  await controller.prepare();
   const [target] = buildTilawaTargets([
     { chunkId: 'c1', surahId: 1, ayahs: [{ number: 1, text: 'بسم الله الرحمن الرحيم' }] },
   ]);
 
-  await controller.start(target, [], {
-    mode: 'accuracy',
-    mockAudioChunks: [new Float32Array(8000), new Float32Array(8000)],
-  });
+  await controller.start(target);
+  try {
+    assert.deepEqual(receivedPolicy, {
+      pronunciation: false,
+      confirm: { after: 'delay', ms: TILAWA_CONFIRM_DELAY_MS },
+    });
 
-  assert.equal(controller.getSnapshot().phase, 'listening');
-  assert.equal(pushedChunks, 0);
+    // Acquiring, hold, low confidence, and high PER must NOT reveal the word
+    emitSessionEvent({ type: 'position', state: 'acquiring', observed: [{ word: { surah: 1, ayah: 1, word: 1 } }] });
+    assert.equal(controller.getSnapshot().currentKey, null);
+    emitSessionEvent({ type: 'position', state: 'locked', hold: true, observed: [{ word: { surah: 1, ayah: 1, word: 1 } }] });
+    assert.equal(controller.getSnapshot().currentKey, null);
+    emitSessionEvent({ type: 'position', state: 'locked', confidence: 0.4, observed: [{ word: { surah: 1, ayah: 1, word: 1 } }] });
+    assert.equal(controller.getSnapshot().currentKey, null);
+    emitSessionEvent({ type: 'position', state: 'locked', per: 0.5, observed: [{ word: { surah: 1, ayah: 1, word: 1 } }] });
+    assert.equal(controller.getSnapshot().currentKey, null);
 
-  const report = await controller.stop('user');
-  assert.equal(receivedPolicy?.confirm?.after, 'delay');
-  assert.equal(receivedPolicy?.confirm?.ms, 2500);
-  assert.equal(pushedChunks, 2);
-  assert.equal(report?.mode, 'accuracy');
-  assert.equal(report?.summary?.confirmedCount, 2);
+    // Valid locked event reveals cleanly
+    emitSessionEvent({ type: 'position', state: 'locked', confidence: 0.92, per: 0.05, observed: [{ word: { surah: 1, ayah: 1, word: 2 } }] });
+    assert.equal(controller.getSnapshot().currentKey, '1:1:2');
 
-  await controller.dispose();
+    // Active mistake on 1:1:3 blocks reveal even if locked event arrives
+    emitSessionEvent({
+      type: 'checker',
+      id: 'susp-1',
+      state: 'suspected',
+      errorClass: 'wrong_word',
+      location: { surah: 1, ayah: 1, word: 3 },
+    });
+    emitSessionEvent({ type: 'position', state: 'locked', confidence: 0.95, observed: [{ word: { surah: 1, ayah: 1, word: 3 } }] });
+    assert.equal(controller.getSnapshot().currentKey, '1:1:2');
+
+    const report = await controller.stop('user');
+    assert.equal(report.summary.confirmedCount, 0);
+    assert.equal(report.summary.suspectedCount, 1);
+  } finally {
+    await controller.dispose();
+  }
 });
 
 test('dismissVoiceMistakeById removes only the targeted mistake by id', () => {
