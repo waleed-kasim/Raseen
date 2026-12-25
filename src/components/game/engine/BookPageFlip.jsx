@@ -182,12 +182,16 @@ const BookPageFlip = ({
         pageFlipRef.current = pf
         setSlotsReady(true)
 
+        let resizeTimer = null
         const resizeObserver = new ResizeObserver(() => {
-            try {
-                pf.update()
-            } catch {
-                // ignore during teardown
-            }
+            if (resizeTimer) clearTimeout(resizeTimer)
+            resizeTimer = setTimeout(() => {
+                try {
+                    pf.update()
+                } catch {
+                    // ignore during teardown
+                }
+            }, 80)
         })
         resizeObserver.observe(host)
 
@@ -323,6 +327,7 @@ const BookPageFlip = ({
             host.removeEventListener('touchmove', handleSyncTouchMove)
             host.removeEventListener('touchend', handleSyncTouchEnd)
             host.removeEventListener('touchcancel', handleSyncTouchEnd)
+            if (resizeTimer) clearTimeout(resizeTimer)
             resizeObserver.disconnect()
             setSlotsReady(false)
             try {

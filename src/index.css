@@ -1709,11 +1709,15 @@ textarea *,
 .smart-review-card-width,
 .two-page-card {
   position: relative;
+  background-color: var(--bg-card, #1a1a2e) !important;
+  border-color: rgba(212, 175, 55, 0.28) !important;
   transition:
     border-color 0.5s cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 0.5s cubic-bezier(0.22, 1, 0.36, 1),
     color 0.45s ease;
 }
+
+/* Mode switch uses a single clean settled render (no width-transition thrashing StPageFlip) */
 
 .smart-review-card-width > *,
 .two-page-card > * {

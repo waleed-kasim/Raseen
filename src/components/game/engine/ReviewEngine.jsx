@@ -40,30 +40,34 @@ const ReviewEngine = forwardRef(({
 
     // Use a ref to track if we've already done the initial mount trigger
     const initialIndexRef = React.useRef(initialIndex)
+    const prevViewModeRef = React.useRef(viewMode)
+    const isModeOrIndexJump = viewMode !== prevViewModeRef.current || initialIndex !== initialIndexRef.current
+    const activeIndex = isModeOrIndexJump ? initialIndex : currentIndex
 
-    // Notify parent of index changes
+    // Notify parent of index changes (only when not jumping due to mode/initialIndex switch)
     React.useEffect(() => {
-        if (onIndexChange && currentIndex !== initialIndexRef.current) {
+        if (!isModeOrIndexJump && onIndexChange && currentIndex !== initialIndexRef.current) {
             onIndexChange(currentIndex)
         }
-        // Update the ref so subsequent programmatic changes to the SAME initial index also don't trigger
-        // However, if the user navigates, currentIndex changes.
-        // We only want to prevent the very first render and when `initialIndex` prop changes from outside.
-    }, [currentIndex, onIndexChange])
+    }, [currentIndex, onIndexChange, isModeOrIndexJump])
 
-    // Update ref if parent changes initialIndex forcefully
+    // Sync refs and internal index cleanly when parent switches viewMode or initialIndex
     React.useEffect(() => {
+        const modeChanged = viewMode !== prevViewModeRef.current
+        const idxChanged = initialIndex !== initialIndexRef.current
+        prevViewModeRef.current = viewMode
         initialIndexRef.current = initialIndex
-        // We might need to setCurrentIndex if parent overrides it
-        setCurrentIndex(initialIndex)
-    }, [initialIndex])
+        if (modeChanged || idxChanged) {
+            setCurrentIndex(initialIndex)
+        }
+    }, [initialIndex, viewMode, setCurrentIndex])
 
     if (viewMode === 'vertical') {
         return (
             <VerticalList
                 ref={verticalRef}
                 pages={pages}
-                currentIndex={currentIndex}
+                currentIndex={activeIndex}
                 onPageChange={setCurrentIndex}
                 renderPage={renderPage}
             />
@@ -73,7 +77,7 @@ const ReviewEngine = forwardRef(({
     if (viewMode === 'bookflip') {
         return (
             <BookPageFlip
-                currentIndex={currentIndex}
+                currentIndex={activeIndex}
                 visiblePages={visiblePages}
                 onBeforePageChange={onBeforeIndexChange}
                 onPageChange={(dir) => {
@@ -89,7 +93,7 @@ const ReviewEngine = forwardRef(({
 
     return (
         <HorizontalCarousel
-            currentIndex={currentIndex}
+            currentIndex={activeIndex}
             visiblePages={visiblePages}
             onBeforePageChange={onBeforeIndexChange}
             onPageChange={(dir) => {

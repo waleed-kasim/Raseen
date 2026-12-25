@@ -10,6 +10,7 @@ import AnnotationInputModal from '../components/ui/AnnotationInputModal'
 import AnnotationTooltip from '../components/ui/AnnotationTooltip'
 import AnnotationToast from '../components/ui/AnnotationToast'
 import MutashabihahHoverHint from '../components/ui/MutashabihahHoverHint'
+import ModeMorphFrame from '../components/ui/ModeMorphFrame'
 import MobileAnnotationViewer from '../components/ui/MobileAnnotationViewer'
 import SurahDivider from '../components/ui/SurahDivider'
 import BlurredChunk from '../components/ui/BlurredChunk'
@@ -93,7 +94,134 @@ const MaskedReview = ({ onBack, showToast }) => {
         { id: 'Hafs', name: 'خط حفص (محلي)', family: "'Hafs'" }
     ]
 
+    const engineAreaRef = useRef(null)
+    const [modeMorph, setModeMorph] = useState(null)
+
+    const measureRelativeRect = (el, container) => {
+        if (!el || !container) return null
+        const er = el.getBoundingClientRect()
+        const cr = container.getBoundingClientRect()
+        if (er.width < 40 || er.height < 40) return null
+        const top = Math.max(0, er.top - cr.top)
+        const left = Math.max(0, er.left - cr.left)
+        const maxW = Math.max(40, cr.width - left)
+        const maxH = Math.max(40, cr.height - top)
+        return {
+            left,
+            top,
+            width: Math.min(er.width, maxW),
+            height: Math.min(er.height, maxH),
+        }
+    }
+
+    const findVisibleCard = (container, selector) => {
+        if (!container) return null
+        const nodes = Array.from(container.querySelectorAll(selector))
+        const vw = window.innerWidth
+        let best = null
+        let bestOverlap = 0
+        for (const el of nodes) {
+            const r = el.getBoundingClientRect()
+            if (r.width < 40 || r.height < 40) continue
+            const overlap = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0))
+            if (overlap > bestOverlap) {
+                bestOverlap = overlap
+                best = el
+            }
+        }
+        return best
+    }
+
+    const cloneCardSnapshot = (el) => {
+        if (!el) return null
+        const clone = el.cloneNode(true)
+        clone.style.margin = '0'
+        clone.style.width = '100%'
+        clone.style.height = '100%'
+        clone.style.maxWidth = 'none'
+        clone.style.pointerEvents = 'none'
+        clone.style.boxSizing = 'border-box'
+        // Remove duplicate IDs so DOM queries never collide with the real page underneath
+        clone.removeAttribute('id')
+        clone.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'))
+        return clone
+    }
+
     const changeMode = (newMode) => {
+        if (newMode === mode) return
+
+        // Snapshot the REAL ON-SCREEN card(s) BEFORE swapping engines (never off-screen carousel slides)
+        const areaEl = engineAreaRef.current
+        if (areaEl) {
+            const areaRect = areaEl.getBoundingClientRect()
+            const isWide = window.innerWidth >= 768
+            const spreadW = Math.min(1480, Math.max(280, areaRect.width - 16))
+            const spreadLeft = (areaRect.width - spreadW) / 2
+            const halfW = spreadW / 2
+            const spreadH = Math.max(200, areaRect.height - 14)
+
+            if (mode === 'twopage' && newMode === 'flip') {
+                // Closing 2 -> 1: right leaf glides smoothly to center; left leaf tucks behind it
+                const rightEl = findVisibleCard(areaEl, '.book-flip-half--right .two-page-card')
+                    || findVisibleCard(areaEl, '.book-page-right .two-page-card')
+                const leftEl = findVisibleCard(areaEl, '.book-flip-half--left .two-page-card')
+                    || findVisibleCard(areaEl, '.book-page-left .two-page-card')
+
+                const fromRightRect = measureRelativeRect(rightEl, areaEl)
+                const fromLeftRect = measureRelativeRect(leftEl, areaEl)
+                if (fromRightRect) {
+                    const targetW = isWide ? Math.min(850, areaRect.width * 0.92) : Math.max(260, areaRect.width - 16)
+                    const toRightRect = {
+                        left: (areaRect.width - targetW) / 2,
+                        top: fromRightRect.top,
+                        width: targetW,
+                        height: fromRightRect.height,
+                    }
+                    const toLeftRect = fromLeftRect ? {
+                        left: (areaRect.width - targetW) / 2,
+                        top: fromLeftRect.top,
+                        width: fromLeftRect.width,
+                        height: fromLeftRect.height,
+                    } : null
+
+                    setModeMorph({
+                        active: true,
+                        direction: 'to-one',
+                        rightClone: cloneCardSnapshot(rightEl),
+                        leftClone: cloneCardSnapshot(leftEl),
+                        fromRightRect,
+                        toRightRect,
+                        fromLeftRect,
+                        toLeftRect,
+                        key: Date.now(),
+                    })
+                }
+            } else if (mode === 'flip' && newMode === 'twopage') {
+                // Opening 1 -> 2: visible single card glides smoothly to the right spread slot (zero blank screen)
+                const singleEl = findVisibleCard(areaEl, '.smart-review-card-width')
+                const fromRightRect = measureRelativeRect(singleEl, areaEl)
+                if (fromRightRect) {
+                    const toRightRect = {
+                        left: spreadLeft + halfW,
+                        top: 6,
+                        width: halfW,
+                        height: spreadH,
+                    }
+                    setModeMorph({
+                        active: true,
+                        direction: 'to-two',
+                        rightClone: cloneCardSnapshot(singleEl),
+                        leftClone: null,
+                        fromRightRect,
+                        toRightRect,
+                        fromLeftRect: null,
+                        toLeftRect: null,
+                        key: Date.now(),
+                    })
+                }
+            }
+        }
+
         setMode(newMode)
         localStorage.setItem('smartReviewMode', newMode)
         if (page) {
@@ -2227,7 +2355,29 @@ const MaskedReview = ({ onBack, showToast }) => {
                 </div>
 
                 {/* MAIN CONTENT: REVIEW ENGINE */}
-                <div className={`flex-grow-1 position-relative ${mode === 'twopage' ? 'twopage-engine-area' : ''}`} style={{ minHeight: 0, height: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                <div
+                    ref={engineAreaRef}
+                    className={`flex-grow-1 position-relative w-100 ${mode === 'twopage' ? 'twopage-engine-area' : ''}`}
+                    style={{
+                        minHeight: 0,
+                        height: '100%',
+                        overflow: 'hidden',
+                        display: 'flex',
+                        flexDirection: 'column'
+                    }}
+                >
+                    <ModeMorphFrame
+                        key={modeMorph?.key || 'idle'}
+                        active={Boolean(modeMorph?.active)}
+                        direction={modeMorph?.direction}
+                        rightClone={modeMorph?.rightClone}
+                        leftClone={modeMorph?.leftClone}
+                        fromRightRect={modeMorph?.fromRightRect}
+                        toRightRect={modeMorph?.toRightRect}
+                        fromLeftRect={modeMorph?.fromLeftRect}
+                        toLeftRect={modeMorph?.toLeftRect}
+                        onDone={() => setModeMorph(null)}
+                    />
                     <ReviewEngine
                         ref={engineRef}
                         pages={mode === 'twopage' ? pagePairs : allPages}

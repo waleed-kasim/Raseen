@@ -20,11 +20,17 @@ const HorizontalCarousel = ({
     const isHorizontalSwipe = useRef(null) // Guard
     const containerWidthRef = useRef(0)
 
-    // Reset track position on index change
+    // Reset track position on index change (skip transition on initial mount / mode switch or multi-page jumps)
+    const prevIndexRef = useRef(null)
     useEffect(() => {
         if (trackRef.current && !isDragging.current) {
+            const prevIdx = prevIndexRef.current
+            prevIndexRef.current = currentIndex
+            const isAdjacent = prevIdx !== null && Math.abs(currentIndex - prevIdx) === 1
+            trackRef.current.style.transition = isAdjacent
+                ? 'transform 0.3s cubic-bezier(0.25, 1, 0.5, 1)'
+                : 'none'
             trackRef.current.style.transform = `translate3d(${currentIndex * 100}%, 0, 0)`
-            trackRef.current.style.transition = 'transform 0.3s cubic-bezier(0.25, 1, 0.5, 1)'
         }
     }, [currentIndex])
 
