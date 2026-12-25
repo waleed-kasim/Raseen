@@ -306,7 +306,16 @@ test('classifyRecallPauseLevel maps pause durations across 5 severity levels and
     summary: { confirmedCount: 0, countsByClass: {} },
     fluency: { maxRecallLevel: 4, backtrackCount: 1, selfCorrectionCount: 0 },
   };
-  assert.equal(suggestVoiceRatingForReport({ report: fluencyReport, chunkId: 'c1' }).suggestedGrade, 3);
+  // Zero confirmed mistakes must never tank user below grade 4 even with a long pause
+  assert.equal(suggestVoiceRatingForReport({ report: fluencyReport, chunkId: 'c1' }).suggestedGrade, 4);
+
+  const briefHesitationReport = {
+    chunkId: 'c1',
+    status: 'completed',
+    summary: { confirmedCount: 0, countsByClass: {} },
+    fluency: { maxRecallLevel: 3, backtrackCount: 0, selfCorrectionCount: 1 },
+  };
+  assert.equal(suggestVoiceRatingForReport({ report: briefHesitationReport, chunkId: 'c1' }), null);
 });
 
 test('calibrateVoiceWeights adapts to user pattern within strict hard bounds', () => {
@@ -471,10 +480,10 @@ test('justified waqf/ibtida repetitions do not penalize memorization while unjus
     chunkId: 'c1',
     status: 'completed',
     summary: { confirmedCount: 0, countsByClass: {} },
-    fluency: { maxRecallLevel: 3, backtrackCount: 3, unjustifiedBacktrackCount: 3, selfCorrectionCount: 0 },
+    fluency: { maxRecallLevel: 4, backtrackCount: 3, unjustifiedBacktrackCount: 3, selfCorrectionCount: 0 },
   };
   const suggestion = suggestVoiceRatingForReport({ report: unjustifiedReport, chunkId: 'c1' });
-  assert.ok(suggestion && suggestion.suggestedGrade <= 4);
+  assert.equal(suggestion.suggestedGrade, 4);
 });
 
 test('getOpeningMushafLayout returns exact 6-line circular Madinah Mushaf distribution for pages 1 and 2', () => {

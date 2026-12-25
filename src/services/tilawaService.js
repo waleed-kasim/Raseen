@@ -332,7 +332,8 @@ export function createTilawaController(options = {}) {
 
       const level = classifyRecallPauseLevel(silentPauseMs);
       const targetKey = waitingKeyOverride || currentKey || null;
-      if (level >= 2 && targetKey) {
+      // Never latch a permanent recall penalty while the engine itself is uncertain/acquiring
+      if (level >= 2 && targetKey && !isUncertainTracker) {
         upsertRecallMark(targetKey, level, 'pause');
       }
       const showFirstLetterHint =
@@ -470,7 +471,20 @@ export function createTilawaController(options = {}) {
       waitingKeyOverride = null;
       silentPauseMs = 0;
       uncertainStateSinceMs = 0;
-      emit({ currentKey, pauseElapsedMs: 0, showFirstLetterHint: false });
+      // Clear brief hesitation mark once the reciter reads the word cleanly
+      let clearedBriefRecall = false;
+      if (recallMarksByKey[obsKey] && recallMarksByKey[obsKey].level <= 3) {
+        const nextRecall = { ...recallMarksByKey };
+        delete nextRecall[obsKey];
+        recallMarksByKey = nextRecall;
+        clearedBriefRecall = true;
+      }
+      emit({
+        currentKey,
+        pauseElapsedMs: 0,
+        showFirstLetterHint: false,
+        ...(clearedBriefRecall ? { fluency: buildFluencySnapshot() } : {}),
+      });
       return;
     }
 
@@ -502,7 +516,8 @@ export function createTilawaController(options = {}) {
       if (nextMap !== checkerById) {
         checkerById = nextMap;
         let fluencyChanged = false;
-        if (ev.state === 'resolved' && prevEntry) {
+        // Only count self-correction if an error was actually CONFIRMED first — never penalize engine's own resolved doubts!
+        if (ev.state === 'resolved' && prevEntry && prevEntry.state === 'confirmed') {
           selfCorrectionCount += 1;
           fluencyChanged = true;
         }

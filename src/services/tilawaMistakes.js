@@ -413,7 +413,19 @@ export function suggestVoiceRatingForReport({ report, chunkId, weights = null } 
 
   const totalPenalty = Number((errorPenalty + recallPenalty + backtrackPenalty + selfCorrectionPenalty).toFixed(2));
 
-  if (confirmedCount <= 0 && totalPenalty < 0.75) {
+  // With zero confirmed mistakes, never discourage the user over brief hesitations or engine doubts.
+  if (confirmedCount <= 0) {
+    if (maxRecallLevel >= 4 && totalPenalty >= 1.5) {
+      return {
+        suggestedGrade: 4,
+        confirmedCount,
+        countsByClass,
+        maxRecallLevel,
+        backtrackCount,
+        selfCorrectionCount,
+        totalPenalty,
+      };
+    }
     return null;
   }
 
