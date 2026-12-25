@@ -389,26 +389,63 @@ const MaskedReview = ({ onBack, showToast }) => {
         enabled: status === 'playing' && !!page,
     })
 
-    // Pure Tilawa v6 word reveal: reveal the exact word Tilawa v6 locked onto (no gap bridging or replay hacks)
+    // Reveal the verified locked word + safely catch up tiny 1..4-word clean gaps behind the reciter
+    // (fixes fast/short words like لَمْ / لَا / كَفَرُوا skipped between streaming chunks, without ever revealing mistakes or skipped ayahs)
     useEffect(() => {
         if (voice.phase !== 'listening' || !voice.currentKey) return
         const currentMark = voice.marksByKey?.[voice.currentKey]
-        if (currentMark?.state === 'confirmed') return
+        if (currentMark?.state === 'confirmed' || currentMark?.state === 'suspected') return
 
         const observedWordId = voice.keyToWordId?.get(voice.currentKey) || null
         if (!observedWordId) return
-        const obsIdx = words.findIndex(w => w.id === observedWordId && w.isMasked)
+        const obsIdx = words.findIndex(w => w.id === observedWordId)
         if (obsIdx === -1) return
 
+        const indicesToReveal = new Set()
+        if (words[obsIdx]?.isMasked) {
+            indicesToReveal.add(obsIdx)
+        }
+
+        const bindings = voice.selectedTarget?.bindings || []
+        const activeWordIds = new Set(bindings.map(b => b.wordId))
+        const observedOrder = bindings.findIndex(b => b.key === voice.currentKey)
+        if (observedOrder !== -1) {
+            const firstMaskedIdx = words.findIndex(
+                w => w.isMasked && (activeWordIds.size === 0 || activeWordIds.has(w.id)) && voice.wordIdToKey.has(w.id)
+            )
+            if (firstMaskedIdx !== -1 && firstMaskedIdx < obsIdx) {
+                const expectedKey = voice.wordIdToKey.get(words[firstMaskedIdx].id)
+                const expectedOrder = bindings.findIndex(b => b.key === expectedKey)
+                const gap = expectedOrder !== -1 ? observedOrder - expectedOrder : -1
+                if (gap >= 1 && gap <= 4) {
+                    for (let o = expectedOrder; o < observedOrder; o += 1) {
+                        const b = bindings[o]
+                        if (!b) continue
+                        const mark = voice.marksByKey?.[b.key]
+                        if (mark) continue // never reveal a word with an active mistake or suspicion
+                        const wIdx = words.findIndex(w => w.id === b.wordId && w.isMasked)
+                        if (wIdx !== -1) indicesToReveal.add(wIdx)
+                    }
+                }
+            }
+        }
+
+        if (indicesToReveal.size === 0) return
+
         setWords(prev => {
-            if (!prev[obsIdx] || !prev[obsIdx].isMasked) return prev
+            let changed = false
             const updated = [...prev]
-            updated[obsIdx] = { ...updated[obsIdx], isVisible: true, isMasked: false }
-            return updated
+            for (const idx of indicesToReveal) {
+                if (updated[idx] && updated[idx].isMasked) {
+                    updated[idx] = { ...updated[idx], isVisible: true, isMasked: false }
+                    changed = true
+                }
+            }
+            return changed ? updated : prev
         })
-        setRevealedCount(c => c + 1)
+        setRevealedCount(c => c + indicesToReveal.size)
         if (isPaused) setIsPaused(false)
-    }, [voice.phase, voice.currentKey, voice.marksByKey, voice.keyToWordId, words, isPaused])
+    }, [voice.phase, voice.currentKey, voice.marksByKey, voice.keyToWordId, voice.wordIdToKey, voice.selectedTarget, words, isPaused])
 
     // Next masked word waiting for voice reveal + 20s auto-reveal fallback
     const nextWaitingWordId = useMemo(() => {
