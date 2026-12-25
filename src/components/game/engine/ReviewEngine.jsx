@@ -1,6 +1,7 @@
 import React, { forwardRef, useImperativeHandle } from 'react'
 import { useReviewNavigation } from '../../../hooks/useReviewNavigation'
 import HorizontalCarousel from './HorizontalCarousel'
+import BookPageFlip from './BookPageFlip'
 import VerticalList from './VerticalList'
 
 const ReviewEngine = forwardRef(({
@@ -65,6 +66,23 @@ const ReviewEngine = forwardRef(({
                 currentIndex={currentIndex}
                 onPageChange={setCurrentIndex}
                 renderPage={renderPage}
+            />
+        )
+    }
+
+    if (viewMode === 'bookflip') {
+        return (
+            <BookPageFlip
+                currentIndex={currentIndex}
+                visiblePages={visiblePages}
+                onBeforePageChange={onBeforeIndexChange}
+                onPageChange={(dir) => {
+                    if (dir === 'next') goToNext()
+                    if (dir === 'prev') goToPrev()
+                }}
+                renderPage={renderPage}
+                className={className}
+                style={style}
             />
         )
     }

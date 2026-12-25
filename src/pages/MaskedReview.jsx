@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { Fragment, useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { SRSService } from '../services/srs'
 import StorageService from '../services/storage'
 import { annotationService } from '../services/annotations'
@@ -8,6 +8,8 @@ import { MutashabihatViewerModal } from '../components/ui/WordRenderer'
 import AnnotationContextMenu from '../components/ui/AnnotationContextMenu'
 import AnnotationInputModal from '../components/ui/AnnotationInputModal'
 import AnnotationTooltip from '../components/ui/AnnotationTooltip'
+import AnnotationToast from '../components/ui/AnnotationToast'
+import MutashabihahHoverHint from '../components/ui/MutashabihahHoverHint'
 import MobileAnnotationViewer from '../components/ui/MobileAnnotationViewer'
 import SurahDivider from '../components/ui/SurahDivider'
 import BlurredChunk from '../components/ui/BlurredChunk'
@@ -22,6 +24,7 @@ import VoiceRecitationBar, { VoiceRecitationButton } from '../components/ui/Voic
 import { useVoiceRecitation } from '../regions/useVoiceRecitation'
 import { buildTilawaTargets, refineTilawaTargetsByMaskedState } from '../services/tilawaWordMap'
 import { calibrateVoiceWeights } from '../services/tilawaMistakes'
+import { syncMushafLineRibbons } from '../core/lineRibbons'
 import { recordRatingHistory } from '../services/statsService'
 import { applyKashidaToWord, getOpeningMushafLayout, getPrecomputedMushafLayout, hasPrecomputedMushafLayout, isStandardMushafPage, measureArabicVisualWidth } from '../core/mushafLayout'
 import MushafScaledFrame from '../components/ui/MushafScaledFrame'
@@ -118,6 +121,25 @@ const MaskedReview = ({ onBack, showToast }) => {
         localStorage.setItem('raseenPageTheme', theme)
     }
 
+    const cycleFont = () => {
+        const idx = quranFonts.findIndex(f => f.id === selectedFont)
+        const nextFont = quranFonts[(idx + 1) % quranFonts.length]
+        setSelectedFont(nextFont.id)
+        localStorage.setItem('smartReviewFont', nextFont.id)
+    }
+
+    const SPEED_LEVELS = [
+        { level: 5, value: 1, label: 'سريع جداً' },
+        { level: 4, value: 20, label: 'سريع' },
+        { level: 3, value: 40, label: 'متوسط' },
+        { level: 2, value: 60, label: 'هادئ' },
+        { level: 1, value: 80, label: 'بطيء' },
+        { level: 0, value: 100, label: 'إيقاف' }
+    ]
+
+    const [showSpeedPopover, setShowSpeedPopover] = useState(false)
+    const [showFontPopover, setShowFontPopover] = useState(false)
+
     const [timer, setTimer] = useState(0)
     const [revealedCount, setRevealedCount] = useState(0)
     const [startTime, setStartTime] = useState(null)
@@ -133,18 +155,27 @@ const MaskedReview = ({ onBack, showToast }) => {
     const sliderRef = useRef(null)
     // this is rverse way because the slider is reverse
     const autoRevealSpeed = sliderValue === 100 ? 0 : Math.max(600, Math.round(2400 - ((-1 * sliderValue + 100) / 99) * (2400 - 600)))
+    const currentSpeedLevel = sliderValue >= 95 ? 0 : sliderValue >= 70 ? 1 : sliderValue >= 50 ? 2 : sliderValue >= 30 ? 3 : sliderValue >= 10 ? 4 : 5
+    const activeFontName = quranFonts.find(f => f.id === selectedFont)?.name || selectedFont
 
     // Annotation State
     const [annotations, setAnnotations] = useState({})
     const [selectedWordIds, setSelectedWordIds] = useState(new Set())
     const [contextMenu, setContextMenu] = useState(null)
     const [tooltip, setTooltip] = useState(null)
+    const [mobileToast, setMobileToast] = useState(null)
     const [mobileViewer, setMobileViewer] = useState(null)
+    const longPressTimerRef = useRef(null)
+    const isLongPressRef = useRef(false)
+    const tooltipHideTimerRef = useRef(null)
     const [inputModal, setInputModal] = useState({ show: false, type: null, initialValue: '' })
     const [mobileAnchor, setMobileAnchor] = useState(null)
     const [selectedRating, setSelectedRating] = useState(null)
     const [globalBookmark, setGlobalBookmark] = useState(StorageService.getGlobalBookmark())
     const [activeMutashabihah, setActiveMutashabihah] = useState(null)
+    const [mutashabihahHint, setMutashabihahHint] = useState(null)
+    const [revealingDelays, setRevealingDelays] = useState({})
+    const revealCleanupTimerRef = useRef(null)
     const containerRef = useRef(null)
 
     const getMutashabihahPhrase = useCallback((sId, ayahNum, wordIdx) => {
@@ -362,17 +393,9 @@ const MaskedReview = ({ onBack, showToast }) => {
         }
         return map
     }, [words, getMutashabihahPhrase])
-    const kashidaTextCacheRef = useRef(new Map())
-    const getCachedKashidaText = useCallback((wordId, text, kCount) => {
+    const getCachedKashidaText = useCallback((_wordId, text, kCount) => {
         if (!kCount || kCount <= 0) return text
-        const cache = kashidaTextCacheRef.current
-        const key = `${wordId}:${kCount}`
-        const hit = cache.get(key)
-        if (hit !== undefined) return hit
-        if (cache.size > 2000) cache.clear()
-        const computed = applyKashidaToWord(text, kCount)
-        cache.set(key, computed)
-        return computed
+        return applyKashidaToWord(text, kCount)
     }, [])
     const voiceTargets = useMemo(
         () => refineTilawaTargetsByMaskedState(baseVoiceTargets, words),
@@ -459,6 +482,17 @@ const MaskedReview = ({ onBack, showToast }) => {
             voice.resetPauseTimer(nextWaitingWordId)
         }
     }, [voice.phase, nextWaitingWordId, voice.resetPauseTimer])
+
+    // Dynamically measure contiguous selected / skipped word spans per line across all fonts & viewports
+    useEffect(() => {
+        const raf = requestAnimationFrame(() => syncMushafLineRibbons(document))
+        const onResize = () => syncMushafLineRibbons(document)
+        window.addEventListener('resize', onResize)
+        return () => {
+            cancelAnimationFrame(raf)
+            window.removeEventListener('resize', onResize)
+        }
+    }, [words, selectedWordIds, voice.marksByKey, selectedFont, mode, page?.id])
 
     useEffect(() => {
         if (voice.phase !== 'listening' || voice.pauseElapsedMs < 21000 || !nextWaitingWordId) return
@@ -848,22 +882,8 @@ const MaskedReview = ({ onBack, showToast }) => {
             return
         }
 
-        // Check if word has mutashabihah and selection isn't active
-        const parts = currentWord.id.split('_')
-        const wSurah = parseInt(parts[0])
-        const wAyahNum = parseInt(parts[1])
-        const wWordIdx = parseInt(parts[2])
-        const mutashabihahInfo = getMutashabihahPhrase(wSurah, wAyahNum, wWordIdx)
-
-        if (mutashabihahInfo && selectedWordIds.size === 0 && !mobileAnchor) {
-            setActiveMutashabihah({
-                phraseId: mutashabihahInfo.phraseId,
-                currentAyahKey: `${wSurah}:${wAyahNum}`
-            })
-            return
-        }
-
-        // 2. If revealed -> Interaction Logic
+        // 2. If revealed -> Interaction Logic (left-click selects/annotates even on Mutashabihah words;
+        //    on PC use right-click to open Mutashabihah viewer; on mobile use "عرض المتشابهة" in the menu)
         const wordId = currentWord.id
 
         // Find all annotations for this word
@@ -926,16 +946,84 @@ const MaskedReview = ({ onBack, showToast }) => {
 
     const handleWordHover = (wordId, e, wordAnns) => {
         if (isMobile || selectedWordIds.size > 0 || !wordAnns) return
-        setTooltip({
-            x: e.clientX,
-            y: e.clientY,
-            wordId,
-            allAnnotations: wordAnns
+        const textAnns = wordAnns.filter(a => a.reflection || a.notes)
+        if (textAnns.length === 0) return
+
+        if (tooltipHideTimerRef.current) {
+            clearTimeout(tooltipHideTimerRef.current)
+            tooltipHideTimerRef.current = null
+        }
+
+        const signature = textAnns.map(a => a.id).sort().join('|')
+        setTooltip(prev => {
+            if (prev && prev.signature === signature) return prev
+            const rect = e.currentTarget?.getBoundingClientRect?.()
+            return {
+                x: rect ? rect.left + rect.width / 2 : e.clientX,
+                y: rect ? rect.top + rect.height / 2 : e.clientY,
+                anchorY: rect ? rect.top + rect.height / 2 : e.clientY,
+                wordId,
+                signature,
+                allAnnotations: textAnns
+            }
         })
     }
 
     const handleMouseLeave = () => {
-        if (!isMobile) setTooltip(null)
+        if (isMobile) return
+        setMutashabihahHint(null)
+        if (tooltipHideTimerRef.current) clearTimeout(tooltipHideTimerRef.current)
+        tooltipHideTimerRef.current = setTimeout(() => {
+            setTooltip(null)
+            tooltipHideTimerRef.current = null
+        }, 180)
+    }
+
+    const handleWordContextMenu = (e, mutashabihahInfo, ayahKey) => {
+        if (!mutashabihahInfo) return
+        e.preventDefault()
+        e.stopPropagation()
+        setMutashabihahHint(null)
+        setTooltip(null)
+        setContextMenu(null)
+        setActiveMutashabihah({
+            phraseId: mutashabihahInfo.phraseId,
+            currentAyahKey: ayahKey
+        })
+    }
+
+    const getSelectedMutashabihah = () => {
+        for (const id of selectedWordIds) {
+            const parts = String(id).split('_')
+            if (parts.length < 3) continue
+            const sId = parseInt(parts[0], 10)
+            const aNum = parseInt(parts[1], 10)
+            const wIdx = parseInt(parts[2], 10)
+            const info = getMutashabihahPhrase(sId, aNum, wIdx)
+            if (info) {
+                return { phraseId: info.phraseId, currentAyahKey: `${sId}:${aNum}` }
+            }
+        }
+        return null
+    }
+
+    const handleWordTouchStart = (wordAnns) => {
+        if (!isMobile || !wordAnns || wordAnns.length === 0) return
+        const hasText = wordAnns.some(a => a.reflection || a.notes)
+        if (!hasText) return
+        if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current)
+        longPressTimerRef.current = setTimeout(() => {
+            isLongPressRef.current = true
+            setMobileToast({ annotations: wordAnns })
+            if (navigator.vibrate) navigator.vibrate(40)
+        }, 420)
+    }
+
+    const clearWordTouchTimer = () => {
+        if (longPressTimerRef.current) {
+            clearTimeout(longPressTimerRef.current)
+            longPressTimerRef.current = null
+        }
     }
 
     // Helper to get text for an ID or range
@@ -979,6 +1067,16 @@ const MaskedReview = ({ onBack, showToast }) => {
         const selectedIds = Array.from(selectedWordIds)
         if (selectedIds.length === 0) return
 
+        if (action === 'view-mutashabihah') {
+            const m = getSelectedMutashabihah()
+            if (m) {
+                setActiveMutashabihah(m)
+                setContextMenu(null)
+                setSelectedWordIds(new Set())
+            }
+            return
+        }
+
         if (action === 'view-reflections') {
             const list = getRangeAnnotations().filter(ann => ann.reflection)
             if (list.length > 0) {
@@ -999,6 +1097,37 @@ const MaskedReview = ({ onBack, showToast }) => {
 
         if (action.startsWith('difficulty-')) {
             const level = action.replace('difficulty-', '')
+
+            if (level === 'none') {
+                const matchingAnns = Object.values(annotations).filter(ann =>
+                    ann.difficulty && selectedIds.some(wordId =>
+                        (ann.wordIds && ann.wordIds.includes(wordId)) || ann.id === wordId
+                    )
+                )
+                const updates = { ...annotations }
+                for (const ann of matchingAnns) {
+                    const hasOtherContent = Boolean(ann.reflection || ann.notes)
+                    if (hasOtherContent) {
+                        const updatedAnn = { ...ann, updatedAt: Date.now() }
+                        delete updatedAnn.difficulty
+                        delete updatedAnn.difficultyColor
+                        updates[ann.id] = updatedAnn
+                        await annotationService.saveAnnotation(updatedAnn)
+                    } else {
+                        try {
+                            await annotationService.deleteAnnotation(ann.id)
+                            delete updates[ann.id]
+                        } catch (e) {
+                            console.error('Delete difficulty annotation failed', e)
+                        }
+                    }
+                }
+                setAnnotations(updates)
+                setSelectedWordIds(new Set())
+                setContextMenu(null)
+                return
+            }
+
             const difficultyColor = level === 'high' ? 'red' : 'orange'
 
             if (activeAnnotation) {
@@ -1044,6 +1173,26 @@ const MaskedReview = ({ onBack, showToast }) => {
             setAnnotations(updates)
             setSelectedWordIds(new Set())
             setContextMenu(null)
+        } else if (action.startsWith('add-') || action.startsWith('edit-')) {
+            const type = action.includes('reflection') ? 'reflection' : 'notes'
+            const isEdit = action.startsWith('edit-')
+
+            let targetId = null
+            let initialValue = ''
+            if (isEdit && activeAnnotation) {
+                targetId = activeAnnotation.id
+                initialValue = activeAnnotation[type] || ''
+            }
+
+            setInputModal({
+                show: true,
+                type,
+                initialValue,
+                targetId,
+                isEdit,
+                capturedWordIds: selectedIds
+            })
+            setContextMenu(null)
         } else if (action === 'reflection' || action === 'notes') {
             let targetId = null
             if (activeAnnotation) {
@@ -1052,14 +1201,28 @@ const MaskedReview = ({ onBack, showToast }) => {
                 const existingSingleAnn = Object.values(annotations).find(ann => ann.id === selectedIds[0] && !ann.wordIds)
                 if (existingSingleAnn) targetId = existingSingleAnn.id
             }
-            setInputModal({ show: true, type: action, initialValue: '', targetId })
+            setInputModal({
+                show: true,
+                type: action,
+                initialValue: '',
+                targetId,
+                isEdit: false,
+                capturedWordIds: selectedIds
+            })
             setContextMenu(null)
         }
     }
 
     const handleInputSave = async (text) => {
-        const { type, targetId } = inputModal
-        const selectedIds = Array.from(selectedWordIds)
+        const { type, targetId, isEdit, capturedWordIds } = inputModal
+        const wordIdsToUse = (capturedWordIds && capturedWordIds.length > 0)
+            ? capturedWordIds
+            : Array.from(selectedWordIds)
+
+        if (!type || (wordIdsToUse.length === 0 && !targetId)) {
+            setInputModal({ show: false, type: null, initialValue: '' })
+            return
+        }
 
         let targetAnn = null
         if (targetId) targetAnn = annotations[targetId]
@@ -1070,8 +1233,10 @@ const MaskedReview = ({ onBack, showToast }) => {
             id: annId,
             pageId: page.id,
             surah: page.surahId || page.surahNumber,
-            wordIds: targetAnn ? targetAnn.wordIds : selectedIds,
-            [type]: (targetAnn && targetAnn[type]) ? targetAnn[type] + '\n\n' + text : text,
+            wordIds: targetAnn ? targetAnn.wordIds : wordIdsToUse,
+            [type]: isEdit
+                ? text
+                : ((targetAnn && targetAnn[type]) ? targetAnn[type] + '\n\n' + text : text),
             updatedAt: Date.now()
         }
         if (!targetAnn) newAnn.createdAt = Date.now()
@@ -1094,10 +1259,32 @@ const MaskedReview = ({ onBack, showToast }) => {
             const wSurah = parseInt(String(w.id).split('_')[0], 10)
             return wSurah === targetSurahId
         }
-        const count = words.filter(matchWord).length
-        if (count === 0) return
+        const matchedWords = words.filter(matchWord)
+        if (matchedWords.length === 0) return
+
+        // Staggered RTL calligraphic ink-sweep reveal cadence (adaptive for long ayahs)
+        const stepMs = Math.min(88, Math.max(38, Math.round(960 / matchedWords.length)))
+        const sweepMs = 340
+        const newDelays = {}
+        matchedWords.forEach((w, idx) => {
+            newDelays[w.id] = idx * stepMs
+        })
+
+        setRevealingDelays(prev => ({ ...prev, ...newDelays }))
         setWords(prev => prev.map(w => (matchWord(w) ? { ...w, isMasked: false } : w)))
-        setRevealedCount(curr => curr + count)
+        setRevealedCount(curr => curr + matchedWords.length)
+
+        // Clean up temporary reveal classes after the final word finishes its ink sweep
+        const totalMs = (matchedWords.length - 1) * stepMs + sweepMs + 120
+        const idsToClear = new Set(matchedWords.map(w => w.id))
+        if (revealCleanupTimerRef.current) clearTimeout(revealCleanupTimerRef.current)
+        revealCleanupTimerRef.current = setTimeout(() => {
+            setRevealingDelays(prev => {
+                const next = { ...prev }
+                idsToClear.forEach(id => { delete next[id] })
+                return next
+            })
+        }, totalMs)
     }
 
     const handleFinish = () => {
@@ -1253,8 +1440,19 @@ const MaskedReview = ({ onBack, showToast }) => {
         )?.title || pageData.topic) : null
 
         const dayClass = pageThemeMode === 'day' ? 'mushaf-day-mode' : ''
+        const pSeed = Number(pageData.pageNumber) || 1
+        const paperStyle = pageThemeMode === 'day' ? {
+            '--paper-x': `${(pSeed * 73 + (pSeed * pSeed * 11)) % 256}px`,
+            '--paper-y': `${(pSeed * 137 + (pSeed * pSeed * 19)) % 256}px`,
+            '--paper-radial-x': `${32 + ((pSeed * 29) % 36)}%`,
+            '--paper-radial-y': `${28 + ((pSeed * 41) % 38)}%`
+        } : undefined
         return (
-            <div className={isTwoPage ? `two-page-card text-center ${dayClass}` : `card bg-dark border-secondary shadow-lg mb-4 smart-review-card-width text-center ${dayClass}`}>
+            <div
+                className={isTwoPage ? `two-page-card text-center ${dayClass}` : `card bg-dark border-secondary shadow-lg mb-4 smart-review-card-width text-center ${dayClass}`}
+                data-font={selectedFont}
+                style={paperStyle}
+            >
                 {/* Header for Book spread mode or preview card mode */}
                 {isTwoPage ? (
                     <div className="card-header bg-transparent border-gold d-flex justify-content-center align-items-center py-2">
@@ -1313,8 +1511,12 @@ const MaskedReview = ({ onBack, showToast }) => {
                                         renderNode: (kCount = 0) => {
                                             const displayWordText = getCachedKashidaText(word.id, word.text, kCount)
                                             return (
-                                                <span key={word.id} style={{ display: 'inline' }}>
-                                                    <span style={{ position: 'relative' }} className="masked-word-item" data-word-index={idx}>
+                                                <Fragment key={word.id}>
+                                                    <span
+                                                        style={revealingDelays[word.id] !== undefined ? { position: 'relative', '--ink-delay': `${revealingDelays[word.id]}ms` } : { position: 'relative' }}
+                                                        className={`masked-word-item ${revealingDelays[word.id] !== undefined ? 'masked-word-item--ink-revealing' : ''}`}
+                                                        data-word-index={idx}
+                                                    >
                                                         {word.isMasked ? (
                                                             <span
                                                                 id={`masked-review-word-${word.id}`}
@@ -1326,30 +1528,50 @@ const MaskedReview = ({ onBack, showToast }) => {
                                                         ) : (
                                                             <span
                                                                 id={`masked-review-word-${word.id}`}
-                                                                className={`visible-word ${isSelected ? 'word-selected' : ''} ${isAnchor ? 'word-anchor' : ''} ${hasDifficultyHigh ? 'word-difficulty-high' : ''} ${hasDifficultyMedium ? 'word-difficulty-medium' : ''} ${hasReflection ? 'word-has-reflection' : ''} ${hasNote ? 'word-has-note' : ''} ${hasMutashabihah ? 'word-has-mutashabihah' : ''} ${voiceClasses}`}
+                                                                className={`visible-word ${isSelected ? 'word-selected' : ''} ${isAnchor ? 'word-anchor' : ''} ${hasDifficultyHigh ? 'word-difficulty-high' : ''} ${hasDifficultyMedium ? 'word-difficulty-medium' : ''} ${hasReflection ? 'word-has-reflection' : ''} ${hasNote ? 'word-has-note' : ''} ${hasMutashabihah ? 'word-has-mutashabihah' : ''} ${revealingDelays[word.id] !== undefined ? 'word-ink-reveal' : ''} ${voiceClasses}`}
+                                                                style={revealingDelays[word.id] !== undefined ? { '--ink-delay': `${revealingDelays[word.id]}ms` } : undefined}
                                                                 data-word-id={word.id}
                                                                 data-word-index={idx}
-                                                                onClick={(e) => isInteractive ? handleWordClick(word.id, e) : null}
+                                                                onClick={(e) => {
+                                                                    if (isLongPressRef.current) {
+                                                                        isLongPressRef.current = false
+                                                                        return
+                                                                    }
+                                                                    if (isInteractive) handleWordClick(word.id, e)
+                                                                }}
                                                                 onMouseEnter={(e) => {
                                                                     if (wordAnns.length > 0) handleWordHover(word.id, e, wordAnns)
+                                                                    if (!isMobile && hasMutashabihah) {
+                                                                        const r = e.currentTarget.getBoundingClientRect()
+                                                                        setMutashabihahHint({ top: r.top, centerX: r.left + r.width / 2 })
+                                                                    }
+                                                                }}
+                                                                onContextMenu={(e) => {
+                                                                    if (hasMutashabihah) {
+                                                                        e.preventDefault()
+                                                                        e.stopPropagation()
+                                                                        handleWordContextMenu(e, mutashabihahInfo, `${wSurahId}:${word.ayahNumber}`)
+                                                                    }
                                                                 }}
                                                                 onMouseLeave={handleMouseLeave}
+                                                                onTouchStart={() => handleWordTouchStart(wordAnns)}
+                                                                onTouchEnd={clearWordTouchTimer}
+                                                                onTouchMove={clearWordTouchTimer}
+                                                                onTouchCancel={clearWordTouchTimer}
                                                             >
                                                                 {displayWordText}
                                                             </span>
                                                         )}
-                                                        {word.isEndOfAyah && (
-                                                            <AyahSeparator
-                                                                key={`ayah-${word.ayahNumber}`}
-                                                                number={word.ayahNumber}
-                                                                className="mx-2"
-                                                                style={{ cursor: isInteractive ? 'pointer' : 'default' }}
-                                                                onClick={() => isInteractive ? handleAyahReveal(word.ayahNumber, pageData.pageNumber, chunk.surahId) : null}
-                                                            />
-                                                        )}
                                                     </span>
-                                                    {' '}
-                                                </span>
+                                                    {word.isEndOfAyah && (
+                                                        <AyahSeparator
+                                                            key={`ayah-${word.ayahNumber}`}
+                                                            number={word.ayahNumber}
+                                                            style={{ cursor: isInteractive ? 'pointer' : 'default' }}
+                                                            onClick={() => isInteractive ? handleAyahReveal(word.ayahNumber, pageData.pageNumber, chunk.surahId) : null}
+                                                        />
+                                                    )}
+                                                </Fragment>
                                             )
                                         },
                                     })
@@ -1488,8 +1710,12 @@ const MaskedReview = ({ onBack, showToast }) => {
                                                     renderNode: (kCount = 0) => {
                                                         const displayWordText = getCachedKashidaText(word.id, word.text, kCount)
                                                         return (
-                                                            <span key={word.id} style={{ display: 'inline' }}>
-                                                                <span style={{ position: 'relative' }} className="masked-word-item" data-word-index={idx}>
+                                                            <Fragment key={word.id}>
+                                                                <span
+                                                                    style={revealingDelays[word.id] !== undefined ? { position: 'relative', '--ink-delay': `${revealingDelays[word.id]}ms` } : { position: 'relative' }}
+                                                                    className={`masked-word-item ${revealingDelays[word.id] !== undefined ? 'masked-word-item--ink-revealing' : ''}`}
+                                                                    data-word-index={idx}
+                                                                >
                                                                     {word.isMasked ? (
                                                                         <span
                                                                             key={word.id}
@@ -1503,31 +1729,50 @@ const MaskedReview = ({ onBack, showToast }) => {
                                                                         <span
                                                                             key={word.id}
                                                                             id={`masked-review-word-${word.id}`}
-                                                                            className={`visible-word ${isSelected ? 'word-selected' : ''} ${isAnchor ? 'word-anchor' : ''} ${hasDifficultyHigh ? 'word-difficulty-high' : ''} ${hasDifficultyMedium ? 'word-difficulty-medium' : ''} ${hasReflection ? 'word-has-reflection' : ''} ${hasNote ? 'word-has-note' : ''} ${hasMutashabihah ? 'word-has-mutashabihah' : ''} ${voiceClasses}`}
+                                                                            className={`visible-word ${isSelected ? 'word-selected' : ''} ${isAnchor ? 'word-anchor' : ''} ${hasDifficultyHigh ? 'word-difficulty-high' : ''} ${hasDifficultyMedium ? 'word-difficulty-medium' : ''} ${hasReflection ? 'word-has-reflection' : ''} ${hasNote ? 'word-has-note' : ''} ${hasMutashabihah ? 'word-has-mutashabihah' : ''} ${revealingDelays[word.id] !== undefined ? 'word-ink-reveal' : ''} ${voiceClasses}`}
+                                                                            style={revealingDelays[word.id] !== undefined ? { '--ink-delay': `${revealingDelays[word.id]}ms` } : undefined}
                                                                             data-word-id={word.id}
                                                                             data-word-index={idx}
-                                                                            onClick={(e) => isInteractive ? handleWordClick(word.id, e) : null}
+                                                                            onClick={(e) => {
+                                                                                if (isLongPressRef.current) {
+                                                                                    isLongPressRef.current = false
+                                                                                    return
+                                                                                }
+                                                                                if (isInteractive) handleWordClick(word.id, e)
+                                                                            }}
                                                                             onMouseEnter={(e) => {
                                                                                 if (wordAnns.length > 0) handleWordHover(word.id, e, wordAnns)
+                                                                                if (!isMobile && hasMutashabihah) {
+                                                                                    const r = e.currentTarget.getBoundingClientRect()
+                                                                                    setMutashabihahHint({ top: r.top, centerX: r.left + r.width / 2 })
+                                                                                }
+                                                                            }}
+                                                                            onContextMenu={(e) => {
+                                                                                if (hasMutashabihah) {
+                                                                                    e.preventDefault()
+                                                                                    e.stopPropagation()
+                                                                                    handleWordContextMenu(e, mutashabihahInfo, `${wSurahId}:${word.ayahNumber}`)
+                                                                                }
                                                                             }}
                                                                             onMouseLeave={handleMouseLeave}
+                                                                            onTouchStart={() => handleWordTouchStart(wordAnns)}
+                                                                            onTouchEnd={clearWordTouchTimer}
+                                                                            onTouchMove={clearWordTouchTimer}
+                                                                            onTouchCancel={clearWordTouchTimer}
                                                                         >
                                                                             {displayWordText}
                                                                         </span>
                                                                     )}
-
-                                                                    {word.isEndOfAyah && (
-                                                                        <AyahSeparator
-                                                                            key={`ayah-${word.ayahNumber}`}
-                                                                            number={word.ayahNumber}
-                                                                            className="mx-2"
-                                                                            style={{ cursor: isInteractive ? 'pointer' : 'default' }}
-                                                                            onClick={() => isInteractive ? handleAyahReveal(word.ayahNumber, pageData.pageNumber, chunk.surahId) : null}
-                                                                        />
-                                                                    )}
                                                                 </span>
-                                                                {' '}
-                                                            </span>
+                                                                {word.isEndOfAyah && (
+                                                                    <AyahSeparator
+                                                                        key={`ayah-${word.ayahNumber}`}
+                                                                        number={word.ayahNumber}
+                                                                        style={{ cursor: isInteractive ? 'pointer' : 'default' }}
+                                                                        onClick={() => isInteractive ? handleAyahReveal(word.ayahNumber, pageData.pageNumber, chunk.surahId) : null}
+                                                                    />
+                                                                )}
+                                                            </Fragment>
                                                         )
                                                     },
                                                 })
@@ -1748,15 +1993,6 @@ const MaskedReview = ({ onBack, showToast }) => {
                             <i className="bi bi-dice-5-fill fs-4"></i>
                         </button>
 
-                        <button
-                            className="btn btn-sm p-1 d-flex align-items-center justify-content-center me-2"
-                            style={{ color: '#6c757d' }}
-                            onClick={() => setShowSettings(!showSettings)}
-                            title="إعدادات العرض"
-                        >
-                            <i className="bi bi-gear fs-5"></i>
-                        </button>
-
                         <div className="timer badge bg-dark text-warning fs-5 border border-warning">
                             <i className="bi bi-stopwatch me-2"></i>
                             {formatTime(timer)}
@@ -1818,12 +2054,6 @@ const MaskedReview = ({ onBack, showToast }) => {
                                 <i className={`bi ${globalBookmark === page?.id ? 'bi-bookmark-star-fill' : 'bi-bookmark-star'} fs-5`}></i>
                             </button>
 
-                            {/* Settings Gear */}
-                            <button className="btn btn-sm p-0 text-secondary"
-                                onClick={() => setShowSettings(!showSettings)} title="إعدادات العرض">
-                                <i className="bi bi-gear fs-5"></i>
-                            </button>
-
                             <div className="timer badge bg-transparent text-warning border border-warning d-flex align-items-center justify-content-center"
                                 style={{ fontSize: '0.85rem', padding: '4px 8px', width: 'fit-content' }}>
                                 <i className="bi bi-stopwatch me-1" style={{ fontSize: '0.8rem' }}></i>
@@ -1845,118 +2075,131 @@ const MaskedReview = ({ onBack, showToast }) => {
                 {/* Page Selector Modal */}
                 {
                     showPageSelector && (
-                        <div className="card bg-dark border-warning mb-3 fade-in position-absolute start-0 end-0 mx-auto z-3 shadow-lg"
-                            style={{ maxWidth: '90%', top: '70px', maxHeight: '60vh', overflow: 'hidden' }}>
-                            <div className="card-header bg-warning text-dark d-flex justify-content-between align-items-center py-2">
-                                <span className="fw-bold small"><i className="bi bi-cursor-fill me-1"></i> اختر صفحة للمراجعة</span>
-                                <button className="btn btn-sm btn-close" onClick={() => setShowPageSelector(false)}></button>
+                        <div
+                            className="fade-in position-absolute start-0 end-0 mx-auto"
+                            style={{
+                                width: 'min(92vw, 580px)',
+                                top: '66px',
+                                maxHeight: '64vh',
+                                zIndex: 140,
+                                background: 'rgba(20, 23, 31, 0.98)',
+                                border: '1px solid rgba(184, 155, 94, 0.32)',
+                                borderRadius: '14px',
+                                overflow: 'hidden',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                boxShadow: '0 20px 54px rgba(0, 0, 0, 0.65)',
+                                backdropFilter: 'blur(12px)',
+                                direction: 'rtl'
+                            }}
+                        >
+                            <div
+                                className="d-flex justify-content-between align-items-center px-3 py-2"
+                                style={{
+                                    background: '#181b24',
+                                    borderBottom: '1px solid rgba(255, 255, 255, 0.06)'
+                                }}
+                            >
+                                <span className="fw-semibold" style={{ color: '#e2c97f', fontSize: '0.9rem' }}>
+                                    <i className={`bi ${mode === 'twopage' ? 'bi-book' : 'bi-file-earmark-text'} me-2`}></i>
+                                    {mode === 'twopage' ? 'اختر صفحتين للمراجعة' : 'اختر صفحة للمراجعة'}
+                                </span>
+                                <button
+                                    type="button"
+                                    className="btn-close btn-close-white btn-sm opacity-50"
+                                    aria-label="إغلاق"
+                                    onClick={() => setShowPageSelector(false)}
+                                ></button>
                             </div>
-                            <div className="card-body p-2 overflow-auto custom-scrollbar" style={{ maxHeight: '50vh' }}>
-                                <div className="row g-2">
-                                    {allPages.map((p) => (
-                                        <div key={p.id} className="col-3 col-sm-2">
-                                            <button
-                                                className={`btn btn-sm w-100 position-relative ${page?.id === p.id ? 'btn-warning' : 'btn-outline-secondary'}`}
-                                                onClick={() => {
-                                                    setShowPageSelector(false);
-                                                    handleNavigationAttempt(() => handleJumpToPage(p.id))
-                                                }}
-                                            >
-                                                {toArabicIndic(p.pageNumber)}
-                                                {globalBookmark === p.id && (
-                                                    <i className="bi bi-star-fill text-gold position-absolute top-0 start-0 translate-middle p-1 bg-dark rounded-circle" style={{ fontSize: '0.6rem' }}></i>
-                                                )}
-                                            </button>
-                                        </div>
-                                    ))}
-                                </div>
+                            <div className="p-3 overflow-auto custom-scrollbar" style={{ maxHeight: '54vh' }}>
+                                {mode === 'twopage' ? (
+                                    <div style={{
+                                        display: 'grid',
+                                        gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))',
+                                        gap: '8px'
+                                    }}>
+                                        {pagePairs.map((pair, idx) => {
+                                            const rightP = pair.right
+                                            const leftP = pair.left
+                                            const isActive = rightP?.id === page?.id || leftP?.id === page?.id
+                                            const hasBookmark = globalBookmark === rightP?.id || (leftP && globalBookmark === leftP.id)
+                                            const label = leftP
+                                                ? `${toArabicIndic(rightP.pageNumber)} - ${toArabicIndic(leftP.pageNumber)}`
+                                                : `${toArabicIndic(rightP.pageNumber)}`
+                                            return (
+                                                <button
+                                                    key={rightP?.id || idx}
+                                                    type="button"
+                                                    className="btn btn-sm position-relative d-flex flex-column align-items-center justify-content-center py-2"
+                                                    title={rightP?.surahName || ''}
+                                                    onClick={() => {
+                                                        setShowPageSelector(false)
+                                                        handleNavigationAttempt(() => handleJumpToPage(rightP.id))
+                                                    }}
+                                                    style={{
+                                                        borderRadius: '10px',
+                                                        background: isActive ? 'rgba(184, 155, 94, 0.2)' : '#1b1f2b',
+                                                        border: isActive
+                                                            ? '1px solid rgba(226, 201, 127, 0.6)'
+                                                            : '1px solid rgba(255, 255, 255, 0.07)',
+                                                        color: isActive ? '#f0da9a' : '#d1d5db',
+                                                        fontWeight: isActive ? 700 : 500,
+                                                        fontSize: '0.9rem'
+                                                    }}
+                                                >
+                                                    <span>{label}</span>
+                                                    {hasBookmark && (
+                                                        <i className="bi bi-star-fill position-absolute" style={{ top: '4px', left: '6px', fontSize: '0.58rem', color: '#e2c97f' }}></i>
+                                                    )}
+                                                </button>
+                                            )
+                                        })}
+                                    </div>
+                                ) : (
+                                    <div style={{
+                                        display: 'grid',
+                                        gridTemplateColumns: 'repeat(auto-fill, minmax(64px, 1fr))',
+                                        gap: '8px'
+                                    }}>
+                                        {allPages.map((p) => {
+                                            const isActive = page?.id === p.id
+                                            const hasBookmark = globalBookmark === p.id
+                                            return (
+                                                <button
+                                                    key={p.id}
+                                                    type="button"
+                                                    className="btn btn-sm position-relative d-flex align-items-center justify-content-center py-2"
+                                                    title={p.surahName || ''}
+                                                    onClick={() => {
+                                                        setShowPageSelector(false)
+                                                        handleNavigationAttempt(() => handleJumpToPage(p.id))
+                                                    }}
+                                                    style={{
+                                                        borderRadius: '10px',
+                                                        background: isActive ? 'rgba(184, 155, 94, 0.2)' : '#1b1f2b',
+                                                        border: isActive
+                                                            ? '1px solid rgba(226, 201, 127, 0.6)'
+                                                            : '1px solid rgba(255, 255, 255, 0.07)',
+                                                        color: isActive ? '#f0da9a' : '#d1d5db',
+                                                        fontWeight: isActive ? 700 : 500,
+                                                        fontSize: '0.92rem'
+                                                    }}
+                                                >
+                                                    {toArabicIndic(p.pageNumber)}
+                                                    {hasBookmark && (
+                                                        <i className="bi bi-star-fill position-absolute" style={{ top: '4px', left: '5px', fontSize: '0.55rem', color: '#e2c97f' }}></i>
+                                                    )}
+                                                </button>
+                                            )
+                                        })}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     )
                 }
 
-                {/* Smart Review Settings Panel (Floating Overlay) */}
-                {showSettings && (
-                    <div
-                        className="card bg-dark border-warning fade-in position-absolute start-0 end-0 mx-auto z-3 shadow-lg"
-                        style={{ maxWidth: '780px', width: 'calc(100% - 1.5rem)', top: '56px', zIndex: 105 }}
-                    >
-                        <div className="card-body p-3">
-                            <div className="d-flex justify-content-between align-items-center mb-2">
-                                <h6 className="text-gold mb-0"><i className="bi bi-display me-1"></i> إعدادات المراجعة الذكية</h6>
-                                <button type="button" className="btn-close btn-close-white btn-sm" aria-label="إغلاق" onClick={() => setShowSettings(false)}></button>
-                            </div>
-                            <div className="row g-3">
-                                <div className="col-12 col-md-6">
-                                    <label className="form-label text-muted small mb-1">نمط المراجعة</label>
-                                    <div className="d-flex gap-2 flex-wrap">
-                                        <button className={`btn btn-sm flex-grow-1 ${mode === 'flip' ? 'btn-warning' : 'btn-outline-secondary'}`}
-                                            onClick={() => changeMode('flip')}>
-                                            <i className="bi bi-book me-1"></i> تقليب
-                                        </button>
-                                        <button className={`btn btn-sm flex-grow-1 ${mode === 'twopage' ? 'btn-warning' : 'btn-outline-secondary'}`}
-                                            onClick={() => changeMode('twopage')}>
-                                            <i className="bi bi-book me-1"></i> صفحتين بجانب بعض
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div className="col-12 col-md-6">
-                                    <label className="form-label text-muted small mb-1">نوع الخط</label>
-                                    <select
-                                        className="form-select form-select-sm bg-dark text-white border-secondary"
-                                        value={selectedFont}
-                                        onChange={handleFontChange}
-                                    >
-                                        {quranFonts.map(font => (
-                                            <option key={font.id} value={font.id} style={{ fontFamily: font.id }}>
-                                                {font.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                                <div className="col-12">
-                                    <label className="form-label text-muted small mb-1">لون الصفحة</label>
-                                    <div className="d-flex gap-2">
-                                        <button className={`btn btn-sm flex-grow-1 ${pageThemeMode === 'night' ? 'btn-warning' : 'btn-outline-secondary'}`}
-                                            onClick={() => handlePageThemeChange('night')}>
-                                            <i className="bi bi-moon-stars me-1"></i> ليلي (داكن)
-                                        </button>
-                                        <button className={`btn btn-sm flex-grow-1 ${pageThemeMode === 'day' ? 'btn-warning' : 'btn-outline-secondary'}`}
-                                            onClick={() => handlePageThemeChange('day')}>
-                                            <i className="bi bi-brightness-high me-1"></i> نهاري (ورق المصحف)
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div id="masked-review-annotation-borders-group" className="col-12">
-                                    <label className="form-label text-muted small mb-1">حواف المربعات المخفية للملاحظات والصعوبة</label>
-                                    <div className="d-flex gap-2">
-                                        <button
-                                            id="masked-review-annotation-borders-on"
-                                            type="button"
-                                            className={`btn btn-sm flex-grow-1 ${showMaskedAnnotationBorders ? 'btn-warning' : 'btn-outline-secondary'}`}
-                                            onClick={() => !showMaskedAnnotationBorders && toggleMaskedAnnotationBorders()}
-                                        >
-                                            <i className="bi bi-border-style me-1" aria-hidden="true"></i>
-                                            تفعيل إبراز الحواف
-                                        </button>
-                                        <button
-                                            id="masked-review-annotation-borders-off"
-                                            type="button"
-                                            className={`btn btn-sm flex-grow-1 ${!showMaskedAnnotationBorders ? 'btn-warning' : 'btn-outline-secondary'}`}
-                                            onClick={() => showMaskedAnnotationBorders && toggleMaskedAnnotationBorders()}
-                                        >
-                                            <i className="bi bi-eye-slash me-1" aria-hidden="true"></i>
-                                            إخفاء (افتراضي)
-                                        </button>
-                                    </div>
-                                </div>
-
-                            </div>
-                        </div>
-                    </div>
-                )}
+                {/* Settings live in the bottom bar as icon toggles + font picker */}
 
                 {/* VOICE RECITATION BAR */}
                 <div className="px-3">
@@ -2033,27 +2276,261 @@ const MaskedReview = ({ onBack, showToast }) => {
                 </div>
 
 
+                {/* Desktop (Single-page only): Floating Vertical Numbered Auto-Reveal Rail in empty left margin */}
+                {status !== 'loading' && page && !isMobile && mode !== 'twopage' && (
+                    <div
+                        className="d-flex flex-column align-items-center gap-1 py-2 px-1"
+                        style={{
+                            position: 'fixed',
+                            left: '16px',
+                            bottom: '56px',
+                            zIndex: 105,
+                            background: 'rgba(20, 23, 31, 0.92)',
+                            border: '1px solid rgba(184, 155, 94, 0.3)',
+                            borderRadius: '999px',
+                            backdropFilter: 'blur(8px)',
+                            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+                            width: '38px'
+                        }}
+                        title="الكشف التلقائي"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onPointerDown={(e) => e.stopPropagation()}
+                    >
+                        <button
+                            type="button"
+                            className="btn p-0 d-flex align-items-center justify-content-center border-0"
+                            onClick={() => setIsPaused(p => !p)}
+                            title={isPaused ? 'تشغيل الكشف التلقائي' : 'إيقاف مؤقت'}
+                            style={{
+                                width: '28px',
+                                height: '28px',
+                                borderRadius: '50%',
+                                background: isPaused ? 'rgba(228, 184, 74, 0.16)' : 'rgba(228, 184, 74, 0.28)',
+                                color: '#e6c87a'
+                            }}
+                        >
+                            <i className={`bi ${isPaused ? 'bi-play-fill' : 'bi-pause-fill'}`} style={{ fontSize: '0.95rem', marginLeft: isPaused ? '1px' : '0' }}></i>
+                        </button>
+
+                        <div style={{ width: '16px', height: '1px', background: 'rgba(255,255,255,0.1)', margin: '2px 0' }} />
+
+                        {SPEED_LEVELS.map(({ level, value, label }) => {
+                            const isActive = currentSpeedLevel === level
+                            return (
+                                <button
+                                    key={level}
+                                    type="button"
+                                    onClick={() => setSliderValue(value)}
+                                    title={`السرعة ${level}: ${label}`}
+                                    className="btn p-0 border-0 d-flex align-items-center justify-content-center"
+                                    style={{
+                                        width: '26px',
+                                        height: '24px',
+                                        borderRadius: '50%',
+                                        fontSize: '0.72rem',
+                                        fontWeight: isActive ? 700 : 500,
+                                        background: isActive ? '#b89b5e' : 'transparent',
+                                        color: isActive ? '#14171f' : '#9aa4b6',
+                                        transition: 'all 0.15s ease'
+                                    }}
+                                >
+                                    {level}
+                                </button>
+                            )
+                        })}
+                    </div>
+                )}
+
                 {/* BOTTOM BARS */}
                 {
                     status !== 'loading' && page && (
                         <div
                             style={{
                                 zIndex: 100,
-                                backgroundColor: '#212529',
-                                borderTop: '1px solid #444',
+                                backgroundColor: '#1b1f27',
+                                borderTop: '1px solid rgba(255, 255, 255, 0.08)',
                                 paddingBottom: 'max(4px, env(safe-area-inset-bottom))',
                                 paddingTop: '4px',
                                 width: '100%',
-                                flexShrink: 0
+                                flexShrink: 0,
+                                position: 'relative'
                             }}
                             onMouseDown={(e) => e.stopPropagation()}
                             onTouchStart={(e) => e.stopPropagation()}
                             onPointerDown={(e) => e.stopPropagation()}
                         >
+                            {/* Compact Popover (Mobile OR Desktop Two-Page): Vertical Numbered Speed Picker */}
+                            {(isMobile || mode === 'twopage') && showSpeedPopover && (
+                                <div
+                                    className="d-flex flex-column align-items-center gap-1 p-2"
+                                    style={{
+                                        position: 'absolute',
+                                        left: '10px',
+                                        bottom: 'calc(100% + 8px)',
+                                        zIndex: 120,
+                                        background: 'rgba(20, 23, 31, 0.96)',
+                                        border: '1px solid rgba(184, 155, 94, 0.4)',
+                                        borderRadius: '14px',
+                                        backdropFilter: 'blur(10px)',
+                                        boxShadow: '0 10px 28px rgba(0, 0, 0, 0.55)',
+                                        minWidth: '46px'
+                                    }}
+                                >
+                                    {SPEED_LEVELS.map(({ level, value, label }) => {
+                                        const isActive = currentSpeedLevel === level
+                                        return (
+                                            <button
+                                                key={level}
+                                                type="button"
+                                                onClick={() => {
+                                                    setSliderValue(value)
+                                                    setShowSpeedPopover(false)
+                                                }}
+                                                title={label}
+                                                className="btn p-0 border-0 d-flex align-items-center justify-content-center"
+                                                style={{
+                                                    width: '32px',
+                                                    height: '30px',
+                                                    borderRadius: '8px',
+                                                    fontSize: '0.82rem',
+                                                    fontWeight: isActive ? 700 : 500,
+                                                    background: isActive ? '#b89b5e' : 'rgba(255,255,255,0.04)',
+                                                    color: isActive ? '#14171f' : '#cbd5e1'
+                                                }}
+                                            >
+                                                {level}
+                                            </button>
+                                        )
+                                    })}
+                                </div>
+                            )}
+
                             <div className="container-fluid px-2 px-md-3">
-                                <div className="d-flex flex-row align-items-center justify-content-between gap-3 w-100 flex-wrap flex-md-nowrap" style={{ minHeight: '32px' }}>
-                                    {/* Rating Section */}
-                                    {mode === 'twopage' && page ? (
+                                <div className="d-flex flex-row align-items-center justify-content-between gap-2 w-100" style={{ minHeight: '34px' }}>
+                                    {/* Settings Icon-Only Toggles */}
+                                    <div className="d-flex align-items-center gap-1 gap-md-2" style={{ direction: 'rtl' }}>
+                                        {/* Mode Toggle */}
+                                        <button
+                                            type="button"
+                                            className="btn btn-sm p-0 d-flex align-items-center justify-content-center border-0"
+                                            onClick={() => changeMode(mode === 'twopage' ? 'flip' : 'twopage')}
+                                            title={mode === 'twopage' ? 'نمط العرض: صفحتين (اضغط للتبديل لصفحة واحدة)' : 'نمط العرض: صفحة واحدة (اضغط للتبديل لصفحتين)'}
+                                            aria-label="تبديل نمط العرض"
+                                            style={{
+                                                width: isMobile ? '36px' : '32px',
+                                                height: isMobile ? '36px' : '32px',
+                                                borderRadius: '8px',
+                                                background: mode === 'twopage' ? 'rgba(184, 155, 94, 0.16)' : 'transparent',
+                                                color: mode === 'twopage' ? '#e6c87a' : '#9aa4b6'
+                                            }}
+                                        >
+                                            <i className={`bi ${mode === 'twopage' ? 'bi-book' : 'bi-file-earmark-text'}`} style={{ fontSize: '1.05rem' }}></i>
+                                        </button>
+
+                                        {/* Font Picker Toggle */}
+                                        <div style={{ position: 'relative' }}>
+                                            {showFontPopover && (
+                                                <div
+                                                    className="d-flex flex-column gap-1 p-2"
+                                                    style={{
+                                                        position: 'absolute',
+                                                        right: 0,
+                                                        bottom: 'calc(100% + 10px)',
+                                                        zIndex: 130,
+                                                        background: 'rgba(20, 23, 31, 0.97)',
+                                                        border: '1px solid rgba(184, 155, 94, 0.38)',
+                                                        borderRadius: '12px',
+                                                        backdropFilter: 'blur(10px)',
+                                                        boxShadow: '0 10px 28px rgba(0, 0, 0, 0.55)',
+                                                        minWidth: '175px',
+                                                        direction: 'rtl'
+                                                    }}
+                                                >
+                                                    {quranFonts.map(font => {
+                                                        const isActive = selectedFont === font.id
+                                                        return (
+                                                            <button
+                                                                key={font.id}
+                                                                type="button"
+                                                                className="btn btn-sm border-0 d-flex align-items-center justify-content-between px-2 py-1 text-end"
+                                                                onClick={() => {
+                                                                    setSelectedFont(font.id)
+                                                                    localStorage.setItem('smartReviewFont', font.id)
+                                                                    setShowFontPopover(false)
+                                                                }}
+                                                                style={{
+                                                                    borderRadius: '8px',
+                                                                    background: isActive ? 'rgba(184, 155, 94, 0.18)' : 'transparent',
+                                                                    color: isActive ? '#e6c87a' : '#d1d5db',
+                                                                    fontSize: '0.88rem'
+                                                                }}
+                                                            >
+                                                                <span style={{ fontFamily: font.family }}>{font.name}</span>
+                                                                {isActive && <i className="bi bi-check2 ms-2" />}
+                                                            </button>
+                                                        )
+                                                    })}
+                                                </div>
+                                            )}
+                                            <button
+                                                type="button"
+                                                className="btn btn-sm p-0 d-flex align-items-center justify-content-center border-0"
+                                                onClick={() => setShowFontPopover(v => !v)}
+                                                title={`الخط الحالي: ${activeFontName} (اضغط لاختيار الخط)`}
+                                                aria-label="اختيار نوع الخط"
+                                                style={{
+                                                    width: isMobile ? '36px' : '32px',
+                                                    height: isMobile ? '36px' : '32px',
+                                                    borderRadius: '8px',
+                                                    background: showFontPopover ? 'rgba(184, 155, 94, 0.18)' : 'transparent',
+                                                    color: showFontPopover ? '#e6c87a' : '#cbd5e1'
+                                                }}
+                                            >
+                                                <i className="bi bi-fonts" style={{ fontSize: '1.2rem' }}></i>
+                                            </button>
+                                        </div>
+
+                                        {/* Day/Night Theme Toggle */}
+                                        <button
+                                            type="button"
+                                            className="btn btn-sm p-0 d-flex align-items-center justify-content-center border-0"
+                                            onClick={() => handlePageThemeChange(pageThemeMode === 'day' ? 'night' : 'day')}
+                                            title={pageThemeMode === 'day' ? 'الوضع النهاري (اضغط للوضع الليلي)' : 'الوضع الليلي (اضغط للوضع النهاري)'}
+                                            aria-label="تبديل لون الصفحة"
+                                            style={{
+                                                width: isMobile ? '36px' : '32px',
+                                                height: isMobile ? '36px' : '32px',
+                                                borderRadius: '8px',
+                                                background: pageThemeMode === 'day' ? 'rgba(184, 155, 94, 0.16)' : 'transparent',
+                                                color: pageThemeMode === 'day' ? '#e6c87a' : '#9aa4b6'
+                                            }}
+                                        >
+                                            <i className={`bi ${pageThemeMode === 'day' ? 'bi-brightness-high' : 'bi-moon-stars'}`} style={{ fontSize: '1.05rem' }}></i>
+                                        </button>
+
+                                        {/* Masked Annotation Borders Toggle */}
+                                        <button
+                                            id="masked-review-annotation-borders-toggle"
+                                            type="button"
+                                            className="btn btn-sm p-0 d-flex align-items-center justify-content-center border-0"
+                                            onClick={toggleMaskedAnnotationBorders}
+                                            title={showMaskedAnnotationBorders ? 'حواف الملاحظات المخفية: مفعّلة (اضغط للإخفاء)' : 'حواف الملاحظات المخفية: مخفية (اضغط للإظهار)'}
+                                            aria-label="تبديل حواف المربعات المخفية"
+                                            style={{
+                                                width: isMobile ? '36px' : '32px',
+                                                height: isMobile ? '36px' : '32px',
+                                                borderRadius: '8px',
+                                                background: showMaskedAnnotationBorders ? 'rgba(184, 155, 94, 0.16)' : 'transparent',
+                                                color: showMaskedAnnotationBorders ? '#e6c87a' : '#9aa4b6'
+                                            }}
+                                        >
+                                            <i className={`bi ${showMaskedAnnotationBorders ? 'bi-border-style' : 'bi-eye-slash'}`} style={{ fontSize: '1.05rem' }}></i>
+                                        </button>
+                                    </div>
+
+                                    {/* Center: Rating Section (twopage) */}
+                                    {mode === 'twopage' && page && !isMobile && (
                                         <div className="d-flex align-items-center gap-2" style={{ direction: 'rtl' }}>
                                             <span className="text-muted small fw-bold text-nowrap" style={{ fontSize: '0.65rem' }}>التقييم:</span>
                                             <RatingButtons
@@ -2065,42 +2542,51 @@ const MaskedReview = ({ onBack, showToast }) => {
                                                 className="py-0 mb-0"
                                             />
                                         </div>
-                                    ) : (
-                                        <div />
                                     )}
 
-                                    {/* Speed and Playback Section */}
-                                    <div className="d-flex align-items-center gap-2 my-0" style={{ direction: 'rtl', minHeight: '30px' }}>
-                                        {/* Play/Pause Button */}
-                                        <button
-                                            className={`btn btn-outline-secondary ${isPaused ? 'text-warning border-warning' : ''} d-flex align-items-center justify-content-center p-0`}
-                                            onClick={() => setIsPaused(p => !p)}
-                                            title={isPaused ? 'استمرار' : 'إيقاف مؤقت'}
-                                            style={{ minWidth: '30px', width: '30px', height: '30px', borderRadius: '50%' }}
-                                        >
-                                            <i className={`bi ${isPaused ? 'bi-play-fill' : 'bi-pause-fill'} fs-6`} style={{ marginLeft: isPaused ? '1px' : '0' }}></i>
-                                        </button>
+                                    {/* Compact Play/Pause + Numbered Speed Button (Mobile OR Desktop Two-Page) */}
+                                    {(isMobile || mode === 'twopage') ? (
+                                        <div className="d-flex align-items-center gap-2" style={{ direction: 'ltr' }}>
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowSpeedPopover(v => !v)}
+                                                title="سرعة الكشف التلقائي"
+                                                className="btn btn-sm p-0 d-flex align-items-center justify-content-center"
+                                                style={{
+                                                    minWidth: '36px',
+                                                    height: '32px',
+                                                    borderRadius: '8px',
+                                                    fontSize: '0.82rem',
+                                                    fontWeight: 700,
+                                                    background: showSpeedPopover || currentSpeedLevel > 0 ? 'rgba(184, 155, 94, 0.18)' : 'rgba(255,255,255,0.06)',
+                                                    border: `1px solid ${showSpeedPopover || currentSpeedLevel > 0 ? 'rgba(184, 155, 94, 0.45)' : 'rgba(255,255,255,0.12)'}`,
+                                                    color: currentSpeedLevel > 0 ? '#e6c87a' : '#cbd5e1'
+                                                }}
+                                            >
+                                                <i className="bi bi-speedometer2 me-1" style={{ fontSize: '0.75rem' }}></i>
+                                                {currentSpeedLevel}
+                                            </button>
 
-                                        {/* Separator */}
-                                        <div style={{ width: '1px', height: '16px', background: 'rgba(255,255,255,0.15)' }}></div>
-
-                                        {/* Speed Slider Group */}
-                                        <div className="d-flex align-items-center gap-1" style={{ width: '120px' }} title="سرعة الكشف التلقائي">
-                                            <i className="bi bi-speedometer2 text-muted" style={{ fontSize: '0.8rem' }}></i>
-                                            <input
-                                                ref={sliderRef}
-                                                type="range"
-                                                className="form-range gold-range"
-                                                min="0"
-                                                max="100"
-                                                step="1"
-                                                defaultValue={sliderValue}
-                                                onMouseUp={() => setSliderValue(Number(sliderRef.current.value))}
-                                                onTouchEnd={() => setSliderValue(Number(sliderRef.current.value))}
-                                                style={{ height: '6px', padding: '0', cursor: 'pointer', touchAction: 'none' }}
-                                            />
+                                            <button
+                                                type="button"
+                                                className={`btn p-0 d-flex align-items-center justify-content-center`}
+                                                onClick={() => setIsPaused(p => !p)}
+                                                title={isPaused ? 'استمرار' : 'إيقاف مؤقت'}
+                                                style={{
+                                                    width: '34px',
+                                                    height: '34px',
+                                                    borderRadius: '50%',
+                                                    background: isPaused ? 'rgba(184, 155, 94, 0.18)' : 'rgba(184, 155, 94, 0.3)',
+                                                    border: '1px solid rgba(184, 155, 94, 0.45)',
+                                                    color: '#e6c87a'
+                                                }}
+                                            >
+                                                <i className={`bi ${isPaused ? 'bi-play-fill' : 'bi-pause-fill'} fs-6`} style={{ marginLeft: isPaused ? '1px' : '0' }}></i>
+                                            </button>
                                         </div>
-                                    </div>
+                                    ) : (
+                                        <div style={{ width: '40px' }} />
+                                    )}
                                 </div>
                             </div>
                         </div>
@@ -2117,7 +2603,12 @@ const MaskedReview = ({ onBack, showToast }) => {
                         isMobile={isMobile}
                         annotation={activeAnnotation}
                         rangeAnnotations={getRangeAnnotations()}
+                        hasMutashabihah={Boolean(getSelectedMutashabihah())}
                     />
+                )}
+
+                {!isMobile && mutashabihahHint && (
+                    <MutashabihahHoverHint target={mutashabihahHint} />
                 )}
 
                 {tooltip && !isMobile && (
@@ -2125,6 +2616,13 @@ const MaskedReview = ({ onBack, showToast }) => {
                         allAnnotations={tooltip.allAnnotations}
                         position={tooltip}
                         visible={true}
+                    />
+                )}
+
+                {mobileToast && (
+                    <AnnotationToast
+                        annotations={mobileToast.annotations}
+                        onClose={() => setMobileToast(null)}
                     />
                 )}
 
@@ -2163,10 +2661,6 @@ const MaskedReview = ({ onBack, showToast }) => {
                 />
 
                 <style>{`
-                .masked-word:hover {
-                    background-color: #444 !important;
-                    border-color: #666 !important;
-                }
                 .btn-gold {
                     background: linear-gradient(45deg, #d4af37, #f9d976);
                     color: #000;
@@ -2184,47 +2678,23 @@ const MaskedReview = ({ onBack, showToast }) => {
                 }
                 .visible-word {
                     cursor: text;
-                    transition: all 0.2s;
-                    border-radius: 4px;
+                    transition: color 0.14s ease;
+                    border-radius: 0;
                     padding: 0 2px;
+                    background: transparent;
                 }
                 .word-has-mutashabihah {
                     border-bottom: 2px dashed rgba(212, 175, 55, 0.75) !important;
                     cursor: help !important;
                 }
                 .word-has-mutashabihah:hover {
-                    background-color: rgba(212, 175, 55, 0.15) !important;
-                }
-                .word-selected {
-                    background-color: rgba(212, 175, 55, 0.4) !important;
-                    box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.6);
+                    background: transparent !important;
+                    color: #e4c678;
                 }
                 .visible-word:hover {
                     cursor: pointer;
-                    background-color: rgba(212, 175, 55, 0.15);
-                }
-                .masked-word {
-                    display: inline-block;
-                    color: transparent !important;
-                    background-color: #333;
-                    border-radius: 4px;
-                    vertical-align: middle;
-                    transition: all 0.2s;
-                    border: 1px solid #444;
-                    cursor: pointer;
-                    user-select: none;
-                    padding: 0 2px;
-                    height: 1.1em !important;
-                    line-height: 1.1em !important;
-                    overflow: hidden;
-                }
-                .masked-word.fixed-width {
-                    width: 3.2ch !important;
-                    padding: 0 !important;
-                }
-                .masked-word:hover {
-                    background-color: #444;
-                    border-color: #666;
+                    background: transparent;
+                    color: #e4c678;
                 }
                 @keyframes slideUpBar {
                     from { transform: translateY(100%); }

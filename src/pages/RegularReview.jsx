@@ -373,8 +373,15 @@ const RegularReview = ({ onBack, showToast }) => {
         const isTwoPage = mode === 'twopage'
 
         const dayClass = pageThemeMode === 'day' ? 'mushaf-day-mode' : ''
+        const pSeed = Number(page.pageNumber) || 1
+        const paperStyle = pageThemeMode === 'day' ? {
+            '--paper-x': `${(pSeed * 73 + (pSeed * pSeed * 11)) % 256}px`,
+            '--paper-y': `${(pSeed * 137 + (pSeed * pSeed * 19)) % 256}px`,
+            '--paper-radial-x': `${32 + ((pSeed * 29) % 36)}%`,
+            '--paper-radial-y': `${28 + ((pSeed * 41) % 38)}%`
+        } : undefined
         return (
-            <div className={isTwoPage ? `two-page-card ${dayClass}` : `card bg-dark border-gold shadow-lg mb-4 smart-review-card-width ${dayClass}`} style={isTwoPage ? {} : { borderRadius: '12px' }}>
+            <div className={isTwoPage ? `two-page-card ${dayClass}` : `card bg-dark border-gold shadow-lg mb-4 smart-review-card-width ${dayClass}`} style={isTwoPage ? paperStyle : { borderRadius: '12px', ...(paperStyle || {}) }}>
                 <div className={`card-header bg-transparent border-gold d-flex align-items-center py-2 ${isTwoPage ? 'justify-content-center' : 'justify-content-between'}`}>
                     {isTwoPage ? (
                         <div className="two-page-spread-meta">

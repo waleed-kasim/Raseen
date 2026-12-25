@@ -39,7 +39,7 @@ export function getOpeningMushafLayout(items, pageNumber) {
 
 const TASHKEEL_RE = /[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g;
 const COMBINING_MARK_RE = /[\u064B-\u065F\u0670\u06D6-\u06ED]/;
-const ARABIC_BASE_LETTER_RE = /[\u0621-\u064A\u0671]/;
+const ARABIC_BASE_LETTER_RE = /[\u0621-\u063F\u0641-\u064A\u0671]/;
 const NON_CONNECTING_LEFT = new Set(['ا', 'أ', 'إ', 'آ', 'ٱ', 'ى', 'د', 'ذ', 'ر', 'ز', 'و', 'ؤ', 'ة', 'ء']);
 const LAM_ALEF_RIGHT = new Set(['ا', 'أ', 'إ', 'آ', 'ٱ']);
 const PREFERRED_KASHIDA_LETTERS = new Set(['س', 'ش', 'ص', 'ض', 'ط', 'ظ', 'ع', 'غ', 'ف', 'ق', 'ك', 'م', 'ه', 'ب', 'ت', 'ث', 'ن', 'ي']);
@@ -71,6 +71,16 @@ export function findKashidaSlots(word) {
     if (nextCh === 'ء') continue;
     if (ch === 'ل' && LAM_ALEF_RIGHT.has(nextCh)) continue;
 
+    // Never insert Kashida between a letter carrying fathatan (ً) and trailing Alef/Alef Maqsura (e.g., جَمِيعًا, هُدًى)
+    let hasExistingTatweel = false;
+    let hasFathatan = false;
+    for (let k = idx + 1; k < nextIdx; k += 1) {
+      if (chars[k] === '\u0640') hasExistingTatweel = true;
+      if (chars[k] === '\u064B') hasFathatan = true;
+    }
+    if (hasExistingTatweel) continue;
+    if (hasFathatan && (nextCh === 'ا' || nextCh === 'ى')) continue;
+
     // Insert right after this base letter and its attached combining marks
     let insertAt = idx + 1;
     while (insertAt < nextIdx && COMBINING_MARK_RE.test(chars[insertAt])) {
@@ -90,7 +100,7 @@ export function findKashidaSlots(word) {
 
 /**
  * Visually stretch an Arabic word by distributing `count` Kashida characters evenly
- * across its valid connecting slots (max 2 per slot so no single letter distorts).
+ * across its valid connecting slots (max 1 on single-slot words, max 2 per slot otherwise).
  * Pure display helper; never mutates underlying data or wordId.
  * @param {string} word
  * @param {number} [count=1]
@@ -101,11 +111,12 @@ export function applyKashidaToWord(word, count = 1) {
   const slots = findKashidaSlots(word);
   if (slots.length === 0) return word;
 
-  const maxAllowed = Math.min(count, slots.length * 3, 9);
+  const maxPerSlot = slots.length === 1 ? 1 : 2;
+  const maxAllowed = Math.min(count, slots.length * maxPerSlot, 6);
   const perSlot = new Map();
   let remaining = maxAllowed;
   let pass = 0;
-  while (remaining > 0 && pass < 3) {
+  while (remaining > 0 && pass < maxPerSlot) {
     for (const s of slots) {
       if (remaining <= 0) break;
       perSlot.set(s, (perSlot.get(s) || 0) + 1);

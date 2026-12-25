@@ -3,6 +3,7 @@ import { annotationService } from '../../services/annotations'
 import AnnotationContextMenu from './AnnotationContextMenu'
 import AnnotationInputModal from './AnnotationInputModal'
 import AnnotationTooltip from './AnnotationTooltip'
+import MutashabihahHoverHint from './MutashabihahHoverHint'
 import MobileAnnotationViewer from './MobileAnnotationViewer'
 import AnnotationToast from './AnnotationToast'
 import AyahSeparator from './AyahSeparator'
@@ -27,6 +28,7 @@ function WordRenderer({ ayahs, surahId, pageId, pageNumber = null, fontFamily, f
     const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
     const [mobileAnchor, setMobileAnchor] = useState(null)
     const [activeMutashabihah, setActiveMutashabihah] = useState(null)
+    const [mutashabihahHint, setMutashabihahHint] = useState(null)
     const [highlightablePhrases, setHighlightablePhrases] = useState(new Set())
 
     const getMutashabihahPhrase = useCallback((ayahNum, wordIdx) => {
@@ -100,6 +102,7 @@ function WordRenderer({ ayahs, surahId, pageId, pageNumber = null, fontFamily, f
     const containerRef = useRef(null)
     const justSelectedRef = useRef(false)
     const longPressTimerRef = useRef(null)
+    const tooltipHideTimerRef = useRef(null)
     const isLongPressRef = useRef(false)
 
     // Load Annotations
@@ -196,19 +199,8 @@ function WordRenderer({ ayahs, surahId, pageId, pageNumber = null, fontFamily, f
             return
         }
 
-        // Check if word has mutashabihah and selection isn't active
-        const parts = wordId.split('_')
-        const wordAyahNum = parseInt(parts[1])
-        const wordIdx = parseInt(parts[2])
-        const mutashabihahInfo = getMutashabihahPhrase(wordAyahNum, wordIdx)
-
-        if (mutashabihahInfo && selectedWordIds.size === 0 && !mobileAnchor) {
-            setActiveMutashabihah({
-                phraseId: mutashabihahInfo.phraseId,
-                currentAyahKey: `${surahId}:${wordAyahNum}`
-            })
-            return
-        }
+        // Left-click selects/annotates even on Mutashabihah words;
+        // on PC use right-click to open Mutashabihah viewer; on mobile use "عرض المتشابهة" in the menu.
 
         // Case 1: Start Selection (First Click)
         if (!mobileAnchor) {
@@ -267,24 +259,60 @@ function WordRenderer({ ayahs, surahId, pageId, pageNumber = null, fontFamily, f
     const handleWordHover = (wordId, e) => {
         if (isMobile || selectedWordIds.size > 0) return
 
-        const wordAnns = Object.values(annotations).filter(ann =>
-            (ann.wordIds && ann.wordIds.includes(wordId)) || ann.id === wordId
+        const textAnns = Object.values(annotations).filter(ann =>
+            ((ann.wordIds && ann.wordIds.includes(wordId)) || ann.id === wordId) &&
+            (ann.reflection || ann.notes)
         )
 
-        if (wordAnns.length > 0) {
-            setTooltip({
-                x: e.clientX,
-                y: e.clientY,
-                wordId,
-                allAnnotations: wordAnns // Pass all annotations for the word
+        if (textAnns.length > 0) {
+            if (tooltipHideTimerRef.current) {
+                clearTimeout(tooltipHideTimerRef.current)
+                tooltipHideTimerRef.current = null
+            }
+            const signature = textAnns.map(a => a.id).sort().join('|')
+            setTooltip(prev => {
+                if (prev && prev.signature === signature) return prev
+                const rect = e.currentTarget?.getBoundingClientRect?.()
+                return {
+                    x: rect ? rect.left + rect.width / 2 : e.clientX,
+                    y: rect ? rect.top + rect.height / 2 : e.clientY,
+                    anchorY: rect ? rect.top + rect.height / 2 : e.clientY,
+                    wordId,
+                    signature,
+                    allAnnotations: textAnns
+                }
             })
         } else {
-            setTooltip(null)
+            if (tooltipHideTimerRef.current) clearTimeout(tooltipHideTimerRef.current)
+            tooltipHideTimerRef.current = setTimeout(() => {
+                setTooltip(null)
+                tooltipHideTimerRef.current = null
+            }, 180)
         }
     }
 
     const handleMouseLeave = () => {
-        if (!isMobile) setTooltip(null)
+        if (isMobile) return
+        setMutashabihahHint(null)
+        if (tooltipHideTimerRef.current) clearTimeout(tooltipHideTimerRef.current)
+        tooltipHideTimerRef.current = setTimeout(() => {
+            setTooltip(null)
+            tooltipHideTimerRef.current = null
+        }, 180)
+    }
+
+    const getSelectedMutashabihah = () => {
+        for (const id of selectedWordIds) {
+            const parts = String(id).split('_')
+            if (parts.length < 3) continue
+            const aNum = parseInt(parts[1], 10)
+            const wIdx = parseInt(parts[2], 10)
+            const info = getMutashabihahPhrase(aNum, wIdx)
+            if (info) {
+                return { phraseId: info.phraseId, currentAyahKey: `${surahId}:${aNum}` }
+            }
+        }
+        return null
     }
 
     // Helper to get text for an ID or range
@@ -344,6 +372,16 @@ function WordRenderer({ ayahs, surahId, pageId, pageNumber = null, fontFamily, f
         const selectedIds = Array.from(selectedWordIds)
         if (selectedIds.length === 0) return
 
+        if (action === 'view-mutashabihah') {
+            const m = getSelectedMutashabihah()
+            if (m) {
+                setActiveMutashabihah(m)
+                setContextMenu(null)
+                setSelectedWordIds(new Set())
+            }
+            return
+        }
+
         if (action === 'view-reflections') {
             const list = getRangeAnnotations().filter(ann => ann.reflection)
             if (list.length > 0) {
@@ -364,6 +402,37 @@ function WordRenderer({ ayahs, surahId, pageId, pageNumber = null, fontFamily, f
 
         if (action.startsWith('difficulty-')) {
             const level = action.replace('difficulty-', '')
+
+            if (level === 'none') {
+                const matchingAnns = Object.values(annotations).filter(ann =>
+                    ann.difficulty && selectedIds.some(wordId =>
+                        (ann.wordIds && ann.wordIds.includes(wordId)) || ann.id === wordId
+                    )
+                )
+                const updates = { ...annotations }
+                for (const ann of matchingAnns) {
+                    const hasOtherContent = Boolean(ann.reflection || ann.notes)
+                    if (hasOtherContent) {
+                        const updatedAnn = { ...ann, updatedAt: Date.now() }
+                        delete updatedAnn.difficulty
+                        delete updatedAnn.difficultyColor
+                        updates[ann.id] = updatedAnn
+                        await annotationService.saveAnnotation(updatedAnn)
+                    } else {
+                        try {
+                            await annotationService.deleteAnnotation(ann.id)
+                            delete updates[ann.id]
+                        } catch (e) {
+                            console.error('Delete difficulty annotation failed', e)
+                        }
+                    }
+                }
+                setAnnotations(updates)
+                setSelectedWordIds(new Set())
+                setContextMenu(null)
+                return
+            }
+
             const difficultyColor = level === 'high' ? 'red' : 'orange'
 
             // If there's an active annotation, update it
@@ -608,7 +677,25 @@ function WordRenderer({ ayahs, surahId, pageId, pageNumber = null, fontFamily, f
                                 id={voice?.idPrefix ? `${voice.idPrefix}-word-${wordId}` : undefined}
                                 className={classes}
                                 data-word-id={wordId}
-                                onMouseEnter={(e) => wordAnns.length > 0 && handleWordHover(wordId, e)}
+                                onMouseEnter={(e) => {
+                                    if (wordAnns.length > 0) handleWordHover(wordId, e)
+                                    if (!isMobile && hasMutashabihah) {
+                                        const r = e.currentTarget.getBoundingClientRect()
+                                        setMutashabihahHint({ top: r.top, centerX: r.left + r.width / 2 })
+                                    }
+                                }}
+                                onContextMenu={(e) => {
+                                    if (!hasMutashabihah) return
+                                    e.preventDefault()
+                                    e.stopPropagation()
+                                    setMutashabihahHint(null)
+                                    setTooltip(null)
+                                    setContextMenu(null)
+                                    setActiveMutashabihah({
+                                        phraseId: mutashabihahInfo.phraseId,
+                                        currentAyahKey: `${surahId}:${ayah.number}`
+                                    })
+                                }}
                                 // Mobile Hold Logic
                                 onTouchStart={(e) => {
                                     if (wordAnns.length > 0) {
@@ -646,14 +733,6 @@ function WordRenderer({ ayahs, surahId, pageId, pageNumber = null, fontFamily, f
                                 // If Long Press occurred, onClick event usually still fires on some browsers?
                                 // We guard it with isLongPressRef in handleWordClick
                                 onClick={(e) => {
-                                    if (hasMutashabihah) {
-                                        setActiveMutashabihah({
-                                            phraseId: mutashabihahInfo.phraseId,
-                                            currentAyahKey: `${surahId}:${ayah.number}`
-                                        });
-                                        e.stopPropagation();
-                                        return;
-                                    }
                                     handleWordClick(wordId, e);
                                 }}
                             >
@@ -741,7 +820,12 @@ function WordRenderer({ ayahs, surahId, pageId, pageNumber = null, fontFamily, f
                     annotation={activeAnnotation}
                     rangeAnnotations={getRangeAnnotations()}
                     selectedWordIds={selectedWordIds}
+                    hasMutashabihah={Boolean(getSelectedMutashabihah())}
                 />
+            )}
+
+            {!isMobile && mutashabihahHint && (
+                <MutashabihahHoverHint target={mutashabihahHint} />
             )}
 
             {/* Tooltip (Desktop) */}
@@ -939,28 +1023,49 @@ export function MutashabihatViewerModal({ phraseId, currentAyahKey, onClose, onJ
     return (
         <div style={{
             position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
-            background: 'rgba(0, 0, 0, 0.75)', zIndex: 2000,
+            background: 'rgba(6, 8, 12, 0.72)', zIndex: 2000,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: '15px', backdropFilter: 'blur(8px)'
+            padding: '20px', backdropFilter: 'blur(8px)'
         }} onClick={onClose}>
             <div style={{
-                background: '#1a1a2e', border: '2px solid #d4af37',
-                borderRadius: '16px', width: '100%', maxWidth: '600px',
-                maxHeight: '85vh', overflow: 'hidden', display: 'flex', flexDirection: 'column',
-                boxShadow: '0 0 30px rgba(212, 175, 55, 0.2)'
+                background: '#14171f',
+                border: '1px solid rgba(184, 155, 94, 0.28)',
+                borderRadius: '18px',
+                width: 'min(95vw, 1200px)',
+                maxHeight: '88vh',
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+                boxShadow: '0 24px 64px rgba(0, 0, 0, 0.65)'
             }} onClick={e => e.stopPropagation()}>
-                <div className="p-3 border-bottom border-secondary d-flex justify-content-between align-items-center bg-dark">
-                    <h5 className="text-gold mb-0 fw-bold">
-                        <i className="bi bi-stars me-2"></i>
-                        متشابهات: <span className="text-white">{phraseText}</span>
-                    </h5>
-                    <button className="btn-close btn-close-white" onClick={onClose}></button>
+                <div className="px-4 py-3 d-flex justify-content-between align-items-center" style={{
+                    background: '#181b24',
+                    borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
+                    direction: 'rtl'
+                }}>
+                    <div className="d-flex align-items-center gap-2 flex-wrap">
+                        <h5 className="mb-0 fw-semibold" style={{ color: '#d4bd86', fontSize: '1.05rem' }}>
+                            متشابهات:
+                        </h5>
+                        <span style={{
+                            color: '#eef0f4',
+                            fontFamily: 'var(--font-quran)',
+                            fontSize: '1.25rem',
+                            lineHeight: 1.5
+                        }}>{phraseText}</span>
+                        <span className="small" style={{ color: '#8a94a6', fontSize: '0.82rem' }}>
+                            ({toArabicIndic(items.length)} مواضع محفوظة)
+                        </span>
+                    </div>
+                    <button className="btn-close btn-close-white opacity-50" onClick={onClose} aria-label="Close"></button>
                 </div>
 
-                <div className="p-3 overflow-auto flex-grow-1 custom-scrollbar text-end" style={{ direction: 'rtl' }}>
-                    <p className="text-muted small mb-3">هذه العبارة تتكرر في {items.length} مواضع محفوظة في محفوظك:</p>
-
-                    <div className="d-flex flex-column gap-3">
+                <div className="p-4 overflow-auto flex-grow-1 custom-scrollbar text-end" style={{ direction: 'rtl' }}>
+                    <div style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+                        gap: '14px'
+                    }}>
                         {(() => {
                             const currentAyahItem = items.find(item => item.key === currentAyahKey);
                             return items.map((item, idx) => {
@@ -971,57 +1076,65 @@ export function MutashabihatViewerModal({ phraseId, currentAyahKey, onClose, onJ
                                 if (currentAyahItem && currentAyahItem.key !== item.key) {
                                     const score = calculateCCI(currentAyahItem.text, item.text, items.length);
                                     if (score >= 0.75) {
-                                        cardCci = { label: 'تداخل حرج 🔴', color: '#ef4444' };
+                                        cardCci = { label: 'تداخل مرتفع', color: '#c88a8a' };
                                     } else if (score >= 0.40) {
-                                        cardCci = { label: 'تداخل متوسط 🟡', color: '#ffc107' };
+                                        cardCci = { label: 'تداخل متوسط', color: '#c9b073' };
                                     } else {
-                                        cardCci = { label: 'تداخل سطحي 🟢', color: '#10b981' };
+                                        cardCci = { label: 'تداخل سطحي', color: '#7da598' };
                                     }
                                 }
 
-                                // Align words with the current active ayah to highlight differences
-                                let lcsIndices = new Set();
-                                if (currentAyahItem && currentAyahItem.key !== item.key) {
-                                    const tokensCurrent = words;
-                                    const tokensComparison = currentAyahItem.text.split(/\s+/);
-                                    const normCurrent = tokensCurrent.map(w => normalizeArabic(w.replace(/[^\u0621-\u064A]/g, '')));
-                                    const normComparison = tokensComparison.map(w => normalizeArabic(w.replace(/[^\u0621-\u064A]/g, '')));
-                                    lcsIndices = getLCSIndices(normCurrent, normComparison);
-                                }
-
                                 return (
-                                    <div key={idx} className="p-3 rounded-3" style={{
-                                        background: item.isCurrent ? 'rgba(212, 175, 55, 0.1)' : '#111',
-                                        border: item.isCurrent ? '1px solid #d4af37' : '1px solid #333'
+                                    <div key={idx} className="p-3 rounded-3 d-flex flex-column" style={{
+                                        background: item.isCurrent ? 'rgba(184, 155, 94, 0.06)' : '#1a1d27',
+                                        border: item.isCurrent
+                                            ? '1px solid rgba(184, 155, 94, 0.42)'
+                                            : '1px solid rgba(255, 255, 255, 0.06)',
+                                        transition: 'border-color 0.2s ease'
                                     }}>
-                                        <div className="d-flex justify-content-between align-items-center mb-2">
-                                            <span className="text-gold fw-bold" style={{ fontSize: '0.9rem' }}>
-                                                سورة {item.surahName} : آية {item.ayahNum}
+                                        <div className="d-flex justify-content-between align-items-center mb-2 gap-2 flex-wrap">
+                                            <span className="fw-semibold" style={{ color: '#cbb37c', fontSize: '0.88rem' }}>
+                                                سورة {item.surahName} : آية {toArabicIndic(item.ayahNum)}
                                             </span>
                                             <div className="d-flex gap-2 align-items-center flex-wrap">
                                                 {cardCci && (
-                                                    <span className="badge rounded-pill animate-fade-in" style={{
-                                                        backgroundColor: `${cardCci.color}15`,
+                                                    <span className="rounded-pill" style={{
+                                                        backgroundColor: `${cardCci.color}18`,
                                                         color: cardCci.color,
                                                         border: `1px solid ${cardCci.color}30`,
-                                                        fontSize: '0.65rem',
-                                                        padding: '2px 8px'
+                                                        fontSize: '0.7rem',
+                                                        padding: '2px 9px'
                                                     }}>
                                                         {cardCci.label}
                                                     </span>
                                                 )}
-                                                {item.isCurrent && <span className="badge bg-warning text-dark small">الموضع الحالي</span>}
-                                                <span className="badge bg-secondary small">
-                                                    صفحة {toArabicIndic(item.pageNumber)}
+                                                {item.isCurrent && (
+                                                    <span className="rounded-pill" style={{
+                                                        backgroundColor: 'rgba(184, 155, 94, 0.16)',
+                                                        color: '#e2c98d',
+                                                        border: '1px solid rgba(184, 155, 94, 0.3)',
+                                                        fontSize: '0.7rem',
+                                                        padding: '2px 9px'
+                                                    }}>
+                                                        الموضع الحالي
+                                                    </span>
+                                                )}
+                                                <span className="rounded-pill" style={{
+                                                    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                                                    color: '#9aa4b6',
+                                                    fontSize: '0.7rem',
+                                                    padding: '2px 9px'
+                                                }}>
+                                                    ص {toArabicIndic(item.pageNumber)}
                                                 </span>
                                                 {item.pageNumber && onJumpToPage && (
                                                     <button
-                                                        className="btn btn-sm btn-link p-0 text-decoration-none text-info"
+                                                        className="btn btn-sm btn-link p-0 text-decoration-none"
                                                         onClick={() => {
                                                             onJumpToPage(item.pageNumber)
                                                             onClose()
                                                         }}
-                                                        style={{ fontSize: '0.75rem' }}
+                                                        style={{ color: '#8ab4e8', fontSize: '0.75rem' }}
                                                     >
                                                         انتقال ↗
                                                     </button>
@@ -1029,36 +1142,18 @@ export function MutashabihatViewerModal({ phraseId, currentAyahKey, onClose, onJ
                                             </div>
                                         </div>
 
-                                        <p className="mb-0 text-white text-center" style={{
-                                            lineHeight: '2.2',
-                                            fontSize: '1.2rem',
+                                        <p className="mb-0 text-center flex-grow-1" style={{
+                                            lineHeight: '2.3',
+                                            fontSize: '1.22rem',
+                                            color: '#c9d0dc',
                                             fontFamily: 'var(--font-quran)'
                                         }}>
                                             {words.map((word, wIdx) => {
                                                 const isSharedPhrase = item.ranges.some(([start, end]) => wIdx >= start && wIdx < end)
 
-                                                let wordStyle = {}
-                                                if (isSharedPhrase) {
-                                                    wordStyle = {
-                                                        color: '#ef4444', // Red for shared phrase
-                                                        fontWeight: 'bold',
-                                                        borderBottom: '2px solid #ef4444',
-                                                        textUnderlineOffset: '6px'
-                                                    }
-                                                } else {
-                                                    wordStyle = {
-                                                        color: 'inherit'
-                                                    }
-                                                }
-
                                                 return (
-                                                    <span key={wIdx} style={{
-                                                        whiteSpace: 'nowrap',
-                                                        display: 'inline-block',
-                                                        transition: 'all 0.2s ease',
-                                                        ...wordStyle
-                                                    }}>
-                                                        {word}{' '}
+                                                    <span key={wIdx} style={isSharedPhrase ? { color: '#e8ca7e' } : undefined}>
+                                                        {word}{wIdx < words.length - 1 ? ' ' : ''}
                                                     </span>
                                                 )
                                             })}

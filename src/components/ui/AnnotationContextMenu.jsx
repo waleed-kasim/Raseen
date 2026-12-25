@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useLayoutEffect } from 'react'
 import ReactDOM from 'react-dom'
 
-function AnnotationContextMenu({ position, onOptionClick, onClose, isMobile, annotation, rangeAnnotations, selectedWordIds }) {
+function AnnotationContextMenu({ position, onOptionClick, onClose, isMobile, annotation, rangeAnnotations, selectedWordIds, hasMutashabihah = false }) {
     const menuRef = useRef(null)
 
     // Helper to check if an annotation matches current selection exactly
@@ -185,10 +185,30 @@ function AnnotationContextMenu({ position, onOptionClick, onClose, isMobile, ann
 
             <div className={`d-flex ${isMobile ? 'flex-column gap-3' : 'flex-wrap gap-2'}`}>
 
+                {hasMutashabihah && (
+                    <div style={{ width: '100%' }}>
+                        <RowBtn
+                            icon="bi-intersect"
+                            label="عرض المتشابهة"
+                            colorClass="btn-gold-row"
+                            onClick={() => onOptionClick('view-mutashabihah')}
+                            compact={!isMobile}
+                        />
+                    </div>
+                )}
+
                 {/* 1. Difficulty */}
                 <div style={{ width: isMobile ? '100%' : '100%', marginBottom: isMobile ? 0 : '0.5rem' }}>
                     <div className="text-white-50 tiny-text fw-bold mb-1">مستوى الصعوبة</div>
                     <div className="difficulty-toggle-row">
+                        <button
+                            className={`diff-btn none ${(!annotation?.difficulty && !rangeAnnotations?.some(a => a.difficulty)) ? 'active' : ''}`}
+                            onClick={() => onOptionClick('difficulty-none')}
+                        >
+                            <i className={`bi ${(!annotation?.difficulty && !rangeAnnotations?.some(a => a.difficulty)) ? 'bi-dash-circle-fill' : 'bi-dash-circle'} me-1`}></i>
+                            لا صعوبة
+                        </button>
+                        <div className="diff-divider"></div>
                         <button
                             className={`diff-btn medium ${annotation?.difficulty === 'medium' ? 'active' : ''}`}
                             onClick={() => onOptionClick('difficulty-medium')}
@@ -314,6 +334,9 @@ function AnnotationContextMenu({ position, onOptionClick, onClose, isMobile, ann
                     width: 1px;
                     background: rgba(255,255,255,0.1);
                 }
+                .diff-btn.none:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+                .diff-btn.none.active { background: rgba(255, 255, 255, 0.14); color: #f1f5f9; font-weight: bold; }
+
                 .diff-btn.medium:hover { background: rgba(255, 193, 7, 0.1); color: #ffc107; }
                 .diff-btn.medium.active { background: rgba(255, 193, 7, 0.2); color: #ffc107; font-weight: bold; }
                 

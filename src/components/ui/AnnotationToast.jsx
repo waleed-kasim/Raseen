@@ -1,70 +1,95 @@
 import React, { useEffect, useState } from 'react'
 import ReactDOM from 'react-dom'
 
-const AnnotationToast = ({ annotations, position, onClose }) => {
+const AnnotationToast = ({ annotations, onClose }) => {
     const [isVisible, setIsVisible] = useState(false)
 
     useEffect(() => {
-        // Animation frame to ensure render before fade in
         requestAnimationFrame(() => setIsVisible(true))
 
-        // Auto-hide after 3 seconds
         const timer = setTimeout(() => {
             setIsVisible(false)
-            setTimeout(onClose, 300) // Wait for fade out
-        }, 3000)
+            setTimeout(onClose, 260)
+        }, 4500)
 
         return () => clearTimeout(timer)
     }, [onClose])
 
     if (!annotations || annotations.length === 0) return null
 
-    // Combine text from annotations
-    const reflections = annotations.filter(a => a.reflection).map(a => a.reflection)
-    const notes = annotations.filter(a => a.notes).map(a => a.notes)
+    const reflections = annotations.map(a => a.reflection).filter(Boolean)
+    const notes = annotations.map(a => a.notes).filter(Boolean)
 
-    const content = []
-    if (reflections.length > 0) content.push({ icon: 'bi-lightbulb-fill', text: reflections[0], color: 'text-info' })
-    if (notes.length > 0) content.push({ icon: 'bi-sticky-fill', text: notes[0], color: 'text-warning' })
-
-    if (content.length === 0) return null
-
-    // Determine position: "Above the ayah". 
-    // position passed is {x, y} of the touch/word.
-    // We want it centered horizontally on screen, and slightly above the touch point.
+    if (reflections.length === 0 && notes.length === 0) return null
 
     return ReactDOM.createPortal(
         <div
             className={`annotation-toast-container ${isVisible ? 'show' : ''}`}
-            onClick={onClose} // Dismiss on tap
+            onClick={onClose}
             style={{
                 position: 'fixed',
-                top: position.y - 120, // Above finger
+                top: '50%',
                 left: '50%',
-                transform: 'translateX(-50%)',
+                transform: isVisible
+                    ? 'translate(-50%, -50%) scale(1)'
+                    : 'translate(-50%, -46%) scale(0.96)',
                 zIndex: 999999,
-                pointerEvents: 'none', // Allow clicking through? User said "toast notification", usually non-interactive or dismissible
+                width: 'min(90vw, 340px)',
+                maxHeight: '60vh',
+                overflowY: 'auto',
+                pointerEvents: 'auto',
+                direction: 'rtl'
             }}
         >
-            <div className="bg-dark border border-gold rounded-3 shadow-lg p-2 text-center" style={{ minWidth: '200px', maxWidth: '300px' }}>
-                {content.map((item, idx) => (
-                    <div key={idx} className={`d-flex align-items-center justify-content-center gap-2 mb-1 last-mb-0`}>
-                        <i className={`bi ${item.icon} ${item.color}`}></i>
-                        <span className="text-white small">{item.text}</span>
+            <div
+                className="rounded-3 shadow-lg p-3"
+                style={{
+                    backgroundColor: 'rgba(18, 20, 32, 0.97)',
+                    border: '1px solid rgba(184, 155, 94, 0.5)',
+                    backdropFilter: 'blur(12px)',
+                    boxShadow: '0 14px 40px rgba(0, 0, 0, 0.75)'
+                }}
+            >
+                {reflections.map((refl, i) => (
+                    <div
+                        key={`refl-${i}`}
+                        className={i < reflections.length - 1 || notes.length > 0 ? 'mb-2 pb-2' : ''}
+                        style={(i < reflections.length - 1 || notes.length > 0) ? { borderBottom: '1px solid rgba(255,255,255,0.08)' } : undefined}
+                    >
+                        <div className="text-info small fw-bold mb-1">
+                            <i className="bi bi-lightbulb-fill me-1"></i>
+                            تدبر {reflections.length > 1 ? i + 1 : ''}:
+                        </div>
+                        <div className="text-light small" style={{ whiteSpace: 'pre-wrap', lineHeight: '1.7' }}>
+                            {refl}
+                        </div>
+                    </div>
+                ))}
+
+                {notes.map((note, i) => (
+                    <div
+                        key={`note-${i}`}
+                        className={i < notes.length - 1 ? 'mb-2 pb-2' : ''}
+                        style={i < notes.length - 1 ? { borderBottom: '1px solid rgba(255,255,255,0.08)' } : undefined}
+                    >
+                        <div className="text-warning small fw-bold mb-1">
+                            <i className="bi bi-sticky-fill me-1"></i>
+                            ملاحظة {notes.length > 1 ? i + 1 : ''}:
+                        </div>
+                        <div className="text-white-50 small" style={{ whiteSpace: 'pre-wrap', lineHeight: '1.7' }}>
+                            {note}
+                        </div>
                     </div>
                 ))}
             </div>
             <style>{`
                 .annotation-toast-container {
                     opacity: 0;
-                    transition: opacity 0.3s ease, transform 0.3s ease;
-                    margin-top: 10px;
+                    transition: opacity 0.25s ease, transform 0.25s ease;
                 }
                 .annotation-toast-container.show {
                     opacity: 1;
-                    margin-top: 0;
                 }
-                .last-mb-0:last-child { margin-bottom: 0 !important; }
             `}</style>
         </div>,
         document.body

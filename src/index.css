@@ -1136,12 +1136,6 @@ textarea *,
   font-weight: bold;
 }
 
-.word-selected {
-  background-color: rgba(212, 175, 55, 0.4) !important;
-  border-radius: 4px;
-  box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.6);
-}
-
 .gold-range::-webkit-slider-runnable-track {
   height: 6px;
 }
@@ -1296,7 +1290,7 @@ textarea *,
   align-items: center;
   justify-content: center;
   font-family: var(--font-quran);
-  color: var(--accent-gold);
+  color: #b89b5e;
   margin: 0 4px;
   font-size: 1em;
   vertical-align: middle;
@@ -1304,6 +1298,111 @@ textarea *,
   position: relative;
 
   /* Raise slightly as requested */
+}
+
+.mushaf-line > .ayah-separator {
+  margin: 0;
+}
+
+/* Amiri Quran font: lower ayah markers slightly to sit naturally on the baseline */
+[data-font="Amiri Quran"] .ayah-separator {
+  top: 4px;
+}
+
+@media (min-width: 990px) {
+  .masked-review-container [data-font="Amiri Quran"] .ayah-separator {
+    top: 2px;
+  }
+}
+
+/* Refined understated hover on interactive ayah separators (no scale, no glow, no box) */
+.masked-review-container .ayah-separator {
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.masked-review-container .ayah-separator:hover {
+  color: #e2c97f;
+}
+
+.mushaf-day-mode .ayah-separator:hover {
+  color: #1c5348 !important;
+}
+
+/* Calligraphic RTL Ink-Sweep Reveal + unclipped synchronized baseline dash retraction */
+.masked-word-item--ink-revealing::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 0.22em;
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.22);
+  transform-origin: left center;
+  transform: scaleX(1);
+  animation: dashRetract 260ms cubic-bezier(0.4, 0, 0.2, 1) var(--ink-delay, 0ms) forwards;
+  pointer-events: none;
+}
+
+.mushaf-day-mode .masked-word-item--ink-revealing::after {
+  background: rgba(120, 92, 42, 0.3);
+}
+
+.word-ink-reveal {
+  position: relative;
+  display: inline-block;
+  clip-path: inset(-30% 0% -30% 100%);
+  transform: translateY(2px);
+  will-change: clip-path, transform, color;
+  animation: rtlInkSweep 320ms cubic-bezier(0.16, 1, 0.3, 1) var(--ink-delay, 0ms) both;
+}
+
+.mushaf-day-mode .word-ink-reveal {
+  animation: rtlInkSweepDay 320ms cubic-bezier(0.16, 1, 0.3, 1) var(--ink-delay, 0ms) both;
+}
+
+@keyframes dashRetract {
+  from {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  to {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+}
+
+@keyframes rtlInkSweep {
+  0% {
+    clip-path: inset(-30% 0% -30% 100%);
+    transform: translateY(2px);
+    color: #d6c594;
+  }
+  42% {
+    color: inherit;
+  }
+  100% {
+    clip-path: inset(-30% 0% -30% 0%);
+    transform: translateY(0);
+    color: inherit;
+  }
+}
+
+@keyframes rtlInkSweepDay {
+  0% {
+    clip-path: inset(-30% 0% -30% 100%);
+    transform: translateY(2px);
+    color: #6b5936;
+  }
+  42% {
+    color: #1c1b19;
+  }
+  100% {
+    clip-path: inset(-30% 0% -30% 0%);
+    transform: translateY(0);
+    color: #1c1b19;
+  }
 }
 
 @media (min-width: 768px) {
@@ -1493,26 +1592,55 @@ textarea *,
   padding: 0 2px;
 }
 
+/* Word selection & skipped ribbons are measured dynamically by lineRibbons.js (zero gaps, zero seams) */
 .word-selected {
-  background-color: rgba(212, 175, 55, 0.4) !important;
-  box-shadow: 0 0 0 1px rgba(212, 175, 55, 0.6);
+  background: none !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+
+.mushaf-line--has-ribbon {
+  position: relative;
+  z-index: 0;
+}
+
+.span-highlight-ribbon {
+  position: absolute;
+  bottom: 0;
+  height: 100%;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.span-highlight-ribbon--selected {
+  background: linear-gradient(to top, rgba(228, 184, 74, 0.1) 0%, rgba(228, 184, 74, 0.025) 34%, transparent 68%);
+  border-bottom: 2px solid #e4b84a;
+}
+
+.span-highlight-ribbon--skipped {
+  background: linear-gradient(to top, rgba(168, 85, 247, 0.11) 0%, rgba(168, 85, 247, 0.025) 34%, transparent 68%);
+  border-bottom: 2px solid #a855f7;
 }
 
 .masked-word {
   display: inline-block;
   color: transparent !important;
-  background-color: #333;
-  border-radius: 4px;
-  vertical-align: middle;
-  transition: background-color 0.15s;
-  border: 1px solid #444;
+  background-color: transparent;
+  background-image: linear-gradient(90deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.22));
+  background-repeat: no-repeat;
+  background-position: center bottom 2px;
+  background-size: calc(100% - 4px) 2px;
+  border-radius: 999px;
+  vertical-align: baseline;
+  transition: background-size 0.18s ease, background-image 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  border: none;
   cursor: pointer;
   user-select: none;
   padding: 0 2px;
-  height: 1.2rem !important;
-  line-height: 1.2rem !important;
-  overflow-x: hidden;
-  overflow-y: auto;
+  height: 1.25rem !important;
+  line-height: 1.25rem !important;
+  overflow: visible;
 }
 
 .masked-word.fixed-width {
@@ -1521,28 +1649,28 @@ textarea *,
 }
 
 .masked-word:hover {
-  background-color: #444;
-  border-color: #666;
+  background-image: linear-gradient(90deg, rgba(228, 184, 74, 0.55), rgba(228, 184, 74, 0.55));
+  background-size: calc(100% - 2px) 2.5px;
 }
 
 .masked-word--hint-note {
-  border-color: #3b82f6 !important;
-  border-width: 1.5px !important;
+  background-image: linear-gradient(90deg, #3b82f6, #3b82f6) !important;
+  background-size: calc(100% - 2px) 2.5px !important;
 }
 
 .masked-word--hint-reflection {
-  border-color: #8b5cf6 !important;
-  border-width: 1.5px !important;
+  background-image: linear-gradient(90deg, #8b5cf6, #8b5cf6) !important;
+  background-size: calc(100% - 2px) 2.5px !important;
 }
 
 .masked-word--hint-medium {
-  border-color: #fbbf24 !important;
-  border-width: 1.5px !important;
+  background-image: linear-gradient(90deg, #fbbf24, #fbbf24) !important;
+  background-size: calc(100% - 2px) 2.5px !important;
 }
 
 .masked-word--hint-high {
-  border-color: #ef4444 !important;
-  border-width: 1.5px !important;
+  background-image: linear-gradient(90deg, #ef4444, #ef4444) !important;
+  background-size: calc(100% - 2px) 2.5px !important;
 }
 
 .two-page-spread-meta {
@@ -1576,12 +1704,60 @@ textarea *,
 }
 
 /* ============================================
-   Mushaf Day Mode (Warm Parchment Paper + Ink Black)
+   Mushaf Day Mode (Cross-Fading Matte Cotton Paper + Unique Per-Page Grain)
    ============================================ */
+.smart-review-card-width,
+.two-page-card {
+  position: relative;
+  transition:
+    border-color 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.45s ease;
+}
+
+.smart-review-card-width > *,
+.two-page-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.smart-review-card-width::before,
+.two-page-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  background-color: #ebe8e0;
+  background-image:
+    radial-gradient(ellipse at var(--paper-radial-x, 50%) var(--paper-radial-y, 42%), rgba(255, 255, 253, 0.52) 0%, rgba(186, 180, 168, 0.14) 100%),
+    linear-gradient(180deg, #f2f0ea 0%, #ebe8e0 55%, #e5e1d8 100%);
+  background-repeat: no-repeat, no-repeat;
+  background-size: 100% 100%, 100% 100%;
+  background-position: 0 0, 0 0;
+  box-shadow:
+    inset 0 0 46px rgba(90, 82, 68, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  transition: opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mushaf-day-mode::before {
+  opacity: 1;
+}
+
+.ayah-separator,
+.bismillah-text,
+.quran-text,
+.visible-word {
+  transition: color 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .mushaf-day-mode {
-  background: linear-gradient(180deg, #faf5e8 0%, #f4ecd8 100%) !important;
-  color: #1a1612 !important;
-  border-color: rgba(184, 146, 58, 0.45) !important;
+  color: #1c1b19 !important;
+  border-color: rgba(120, 115, 106, 0.38) !important;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.32) !important;
 }
 
 .mushaf-day-mode .quran-text,
@@ -1589,11 +1765,45 @@ textarea *,
 .mushaf-day-mode .bismillah-text,
 .mushaf-day-mode .text-white,
 .mushaf-day-mode .text-light {
-  color: #1a1612 !important;
+  color: #1c1b19 !important;
 }
 
 .mushaf-day-mode .ayah-separator {
-  color: #8f6314 !important;
+  color: #2e6b5e !important;
+}
+
+.mushaf-day-mode .visible-word:hover,
+.mushaf-day-mode .word-has-mutashabihah:hover {
+  color: #7c5410 !important;
+  background: transparent !important;
+}
+
+.mushaf-day-mode .word-difficulty-medium,
+.mushaf-day-mode .visible-word.word-difficulty-medium,
+.mushaf-day-mode .interactive-word.word-difficulty-medium {
+  color: #e07a00 !important;
+  font-weight: bold;
+}
+
+.mushaf-day-mode .word-difficulty-high,
+.mushaf-day-mode .visible-word.word-difficulty-high,
+.mushaf-day-mode .interactive-word.word-difficulty-high {
+  color: #dc2626 !important;
+  font-weight: bold;
+}
+
+.mushaf-day-mode .word-has-note,
+.mushaf-day-mode .visible-word.word-has-note,
+.mushaf-day-mode .interactive-word.word-has-note {
+  color: #0284c7 !important;
+  font-weight: bold;
+}
+
+.mushaf-day-mode .word-has-reflection,
+.mushaf-day-mode .visible-word.word-has-reflection,
+.mushaf-day-mode .interactive-word.word-has-reflection {
+  color: #9333ea !important;
+  font-weight: bold;
 }
 
 .mushaf-day-mode .text-gold,
@@ -1603,13 +1813,13 @@ textarea *,
 }
 
 .mushaf-day-mode .masked-word {
-  background-color: #e4dac4 !important;
-  border-color: rgba(139, 107, 46, 0.25) !important;
+  background-color: transparent !important;
+  background-image: linear-gradient(90deg, rgba(120, 92, 42, 0.3), rgba(120, 92, 42, 0.3)) !important;
+  border: none !important;
 }
 
 .mushaf-day-mode .masked-word:hover {
-  background-color: #d9ccb0 !important;
-  border-color: rgba(139, 107, 46, 0.5) !important;
+  background-image: linear-gradient(90deg, rgba(168, 125, 42, 0.72), rgba(168, 125, 42, 0.72)) !important;
 }
 
 .mushaf-day-mode .mushaf-opening-frame {
@@ -3258,4 +3468,159 @@ textarea *,
   font-weight: 700;
   border-color: #fbbf24 !important;
   box-shadow: 0 0 14px rgba(245, 158, 11, 0.45) !important;
+}
+
+/* ============================================
+   Clean Side-Edge Book Page-Flip (Two-Page Mode)
+   ============================================ */
+.book-flip-stage {
+  user-select: none;
+}
+
+.book-flip-base-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.book-flip-3d-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  perspective: 1600px;
+  perspective-origin: 50% 50%;
+  z-index: 20;
+}
+
+.book-flip-half {
+  position: absolute;
+  overflow: hidden;
+}
+
+.book-flip-half .book-spread {
+  display: flex;
+  flex-direction: column;
+  padding: 0 !important;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.book-flip-half .book-page {
+  width: 100%;
+  height: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.book-flip-half .two-page-card {
+  height: 100% !important;
+  max-height: 100% !important;
+  overflow: hidden !important;
+}
+
+.book-flip-half .two-page-card .card-body {
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  padding-bottom: 2.75rem !important;
+  scroll-behavior: auto !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.book-flip-half .two-page-card .card-body::-webkit-scrollbar {
+  display: none !important;
+}
+
+.book-flip-half--right .book-page-left,
+.book-flip-half--right .book-spine,
+.book-flip-half--left .book-page-right,
+.book-flip-half--left .book-spine {
+  display: none !important;
+}
+
+/* Flush inner spine edge (no rounded notch mid-flip); StPageFlip handles all dynamic shadows */
+.book-flip-half--right .two-page-card {
+  border-top-left-radius: 0 !important;
+  border-bottom-left-radius: 0 !important;
+  border-left: none !important;
+}
+
+.book-flip-half--left .two-page-card {
+  border-top-right-radius: 0 !important;
+  border-bottom-right-radius: 0 !important;
+  border-right: none !important;
+}
+
+.stf__outerShadow,
+.stf__innerShadow,
+.stf__hardShadow,
+.stf__hardInnerShadow {
+  pointer-events: none !important;
+}
+
+.book-flip-leaf {
+  position: absolute;
+  transform-style: preserve-3d;
+  will-change: transform;
+  z-index: 25;
+}
+
+.book-flip-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  overflow: hidden;
+}
+
+.book-flip-cast-shadow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  opacity: 0;
+  will-change: opacity, transform;
+}
+
+.book-flip-cast-shadow--right {
+  transform-origin: left center;
+  background: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0.38) 0%,
+    rgba(0, 0, 0, 0.14) 42%,
+    transparent 88%
+  );
+}
+
+.book-flip-cast-shadow--left {
+  transform-origin: right center;
+  background: linear-gradient(
+    to left,
+    rgba(0, 0, 0, 0.38) 0%,
+    rgba(0, 0, 0, 0.14) 42%,
+    transparent 88%
+  );
+}
+
+.book-flip-fold-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  opacity: 0;
+  background-size: 240% 100%;
+  background-image: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.02) 0%,
+    rgba(0, 0, 0, 0.14) 28%,
+    rgba(255, 255, 255, 0.18) 48%,
+    rgba(0, 0, 0, 0.12) 68%,
+    rgba(0, 0, 0, 0.02) 100%
+  );
+  will-change: opacity, background-position;
 }
