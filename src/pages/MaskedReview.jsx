@@ -540,8 +540,11 @@ const MaskedReview = ({ onBack, showToast }) => {
         enabled: status === 'playing' && !!page,
     })
 
+    // Track words revealed specifically by voice (so if a confirmed skip/omission arrives 2.5s later, we can re-mask it cleanly)
+    const voiceRevealedWordIdsRef = useRef(new Set())
+
     // Reveal the verified locked word + safely catch up tiny 1..4-word clean gaps behind the reciter
-    // (fixes fast/short words like لَمْ / لَا / كَفَرُوا skipped between streaming chunks, without ever revealing mistakes or skipped ayahs)
+    // (fixes fast/short words like مَن / وَمَا / لَمْ / لَا skipped between streaming chunks, even after earlier skipped ayahs!)
     useEffect(() => {
         if (voice.phase !== 'listening' || !voice.currentKey) return
         const currentMark = voice.marksByKey?.[voice.currentKey]
@@ -557,27 +560,21 @@ const MaskedReview = ({ onBack, showToast }) => {
             indicesToReveal.add(obsIdx)
         }
 
+        // Safely catch up up to 4 clean, unmarked masked words directly behind the locked word
+        // (stops immediately at the first revealed word or any word with an active mistake/suspicion)
         const bindings = voice.selectedTarget?.bindings || []
-        const activeWordIds = new Set(bindings.map(b => b.wordId))
         const observedOrder = bindings.findIndex(b => b.key === voice.currentKey)
-        if (observedOrder !== -1) {
-            const firstMaskedIdx = words.findIndex(
-                w => w.isMasked && (activeWordIds.size === 0 || activeWordIds.has(w.id)) && voice.wordIdToKey.has(w.id)
-            )
-            if (firstMaskedIdx !== -1 && firstMaskedIdx < obsIdx) {
-                const expectedKey = voice.wordIdToKey.get(words[firstMaskedIdx].id)
-                const expectedOrder = bindings.findIndex(b => b.key === expectedKey)
-                const gap = expectedOrder !== -1 ? observedOrder - expectedOrder : -1
-                if (gap >= 1 && gap <= 4) {
-                    for (let o = expectedOrder; o < observedOrder; o += 1) {
-                        const b = bindings[o]
-                        if (!b) continue
-                        const mark = voice.marksByKey?.[b.key]
-                        if (mark) continue // never reveal a word with an active mistake or suspicion
-                        const wIdx = words.findIndex(w => w.id === b.wordId && w.isMasked)
-                        if (wIdx !== -1) indicesToReveal.add(wIdx)
-                    }
-                }
+        if (observedOrder > 0) {
+            const minOrder = Math.max(0, observedOrder - 4)
+            for (let o = observedOrder - 1; o >= minOrder; o -= 1) {
+                const b = bindings[o]
+                if (!b) break
+                const mark = voice.marksByKey?.[b.key]
+                if (mark) break // stop at any mistake or suspicion
+                const wIdx = words.findIndex(w => w.id === b.wordId)
+                if (wIdx === -1) break
+                if (!words[wIdx].isMasked) break // stop once we meet already-revealed context
+                indicesToReveal.add(wIdx)
             }
         }
 
@@ -588,6 +585,7 @@ const MaskedReview = ({ onBack, showToast }) => {
             const updated = [...prev]
             for (const idx of indicesToReveal) {
                 if (updated[idx] && updated[idx].isMasked) {
+                    voiceRevealedWordIdsRef.current.add(updated[idx].id)
                     updated[idx] = { ...updated[idx], isVisible: true, isMasked: false }
                     changed = true
                 }
@@ -596,7 +594,38 @@ const MaskedReview = ({ onBack, showToast }) => {
         })
         setRevealedCount(c => c + indicesToReveal.size)
         if (isPaused) setIsPaused(false)
-    }, [voice.phase, voice.currentKey, voice.marksByKey, voice.keyToWordId, voice.wordIdToKey, voice.selectedTarget, words, isPaused])
+    }, [voice.phase, voice.currentKey, voice.marksByKey, voice.keyToWordId, voice.selectedTarget, words, isPaused])
+
+    // If a confirmed omission/skip arrives late (2.5s delay) for a word that voice had just revealed, re-mask it cleanly
+    useEffect(() => {
+        if (voice.phase !== 'listening' || !voice.marksByKey) return
+        const idsToRemask = []
+        for (const [key, mark] of Object.entries(voice.marksByKey)) {
+            if (
+                mark?.state === 'confirmed' &&
+                (mark.errorClass === 'omitted_word' || mark.errorClass === 'skipped_passage')
+            ) {
+                const wId = voice.keyToWordId?.get(key)
+                if (wId && voiceRevealedWordIdsRef.current.has(wId)) {
+                    idsToRemask.push(wId)
+                }
+            }
+        }
+        if (idsToRemask.length === 0) return
+        const remaskSet = new Set(idsToRemask)
+        setWords(prev => {
+            let changed = false
+            const updated = prev.map(w => {
+                if (remaskSet.has(w.id) && !w.isMasked) {
+                    voiceRevealedWordIdsRef.current.delete(w.id)
+                    changed = true
+                    return { ...w, isMasked: true, isVisible: false }
+                }
+                return w
+            })
+            return changed ? updated : prev
+        })
+    }, [voice.phase, voice.marksByKey, voice.keyToWordId])
 
     // Next masked word waiting for voice reveal + 20s auto-reveal fallback
     const nextWaitingWordId = useMemo(() => {
