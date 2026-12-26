@@ -543,38 +543,23 @@ const MaskedReview = ({ onBack, showToast }) => {
     // Track words revealed specifically by voice (so if a confirmed skip/omission arrives 2.5s later, we can re-mask it cleanly)
     const voiceRevealedWordIdsRef = useRef(new Set())
 
-    // Reveal the verified locked word + safely catch up tiny 1..4-word clean gaps behind the reciter
-    // (fixes fast/short words like مَن / وَمَا / لَمْ / لَا skipped between streaming chunks, even after earlier skipped ayahs!)
+    // Reveal ONLY words explicitly verified by Tilawa v6's real alignment (`verifiedSpanKeys` from `ev.observed[0].span`).
+    // Zero guesswork catch-up loops — never exposes skipped/omitted words!
     useEffect(() => {
         if (voice.phase !== 'listening' || !voice.currentKey) return
-        const currentMark = voice.marksByKey?.[voice.currentKey]
-        if (currentMark?.state === 'confirmed' || currentMark?.state === 'suspected') return
-
-        const observedWordId = voice.keyToWordId?.get(voice.currentKey) || null
-        if (!observedWordId) return
-        const obsIdx = words.findIndex(w => w.id === observedWordId)
-        if (obsIdx === -1) return
+        const keysToCheck = Array.isArray(voice.verifiedSpanKeys) && voice.verifiedSpanKeys.length > 0
+            ? voice.verifiedSpanKeys
+            : [voice.currentKey]
 
         const indicesToReveal = new Set()
-        if (words[obsIdx]?.isMasked) {
-            indicesToReveal.add(obsIdx)
-        }
-
-        // Only catch up 1..2 clean unmarked masked words immediately behind the locked word
-        // (recovers fast short words like مَن / وَمَا / لَمْ / لَا without ever exposing a 3+ word skipped passage!)
-        const bindings = voice.selectedTarget?.bindings || []
-        const observedOrder = bindings.findIndex(b => b.key === voice.currentKey)
-        if (observedOrder > 0) {
-            const minOrder = Math.max(0, observedOrder - 2)
-            for (let o = observedOrder - 1; o >= minOrder; o -= 1) {
-                const b = bindings[o]
-                if (!b) break
-                const mark = voice.marksByKey?.[b.key]
-                if (mark) break // stop at any mistake or suspicion
-                const wIdx = words.findIndex(w => w.id === b.wordId)
-                if (wIdx === -1) break
-                if (!words[wIdx].isMasked) break // stop once we meet already-revealed context
-                indicesToReveal.add(wIdx)
+        for (const key of keysToCheck) {
+            const mark = voice.marksByKey?.[key]
+            if (mark?.state === 'confirmed' || mark?.state === 'suspected') continue
+            const wId = voice.keyToWordId?.get(key)
+            if (!wId) continue
+            const idx = words.findIndex(w => w.id === wId)
+            if (idx !== -1 && words[idx]?.isMasked) {
+                indicesToReveal.add(idx)
             }
         }
 
@@ -594,7 +579,7 @@ const MaskedReview = ({ onBack, showToast }) => {
         })
         setRevealedCount(c => c + indicesToReveal.size)
         if (isPaused) setIsPaused(false)
-    }, [voice.phase, voice.currentKey, voice.marksByKey, voice.keyToWordId, voice.selectedTarget, words, isPaused])
+    }, [voice.phase, voice.currentKey, voice.verifiedSpanKeys, voice.marksByKey, voice.keyToWordId, words, isPaused])
 
     // If any confirmed mistake (omitted_word / skipped_passage / wrong_word) arrives late (2.5s delay OR on Stop),
     // re-mask any word that voice had previously auto-revealed (never touches manually revealed words).

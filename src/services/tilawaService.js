@@ -453,10 +453,8 @@ export function createTilawaController(options = {}) {
       trackerState = ev.state || 'idle';
       if (ev.state !== 'locked') return;
 
-      // Anti-Spoiler, No-Flicker Gate: ignore holds, withdrawn words, low confidence, high PER, or active mistakes
+      // Anti-Spoiler, No-Flicker Gate: ignore holds, spanHolds, withdrawn words, low confidence, high PER, or active mistakes
       if (ev.hold || ev.spanHold) return;
-      if (typeof ev.confidence === 'number' && ev.confidence < TILAWA_REVEAL_MIN_CONFIDENCE) return;
-      if (typeof ev.per === 'number' && ev.per > TILAWA_REVEAL_MAX_PER) return;
 
       const withdrawnKeys = new Set(
         Array.isArray(ev.withdrawn)
@@ -465,15 +463,40 @@ export function createTilawaController(options = {}) {
       );
       if (currentKey && withdrawnKeys.has(currentKey)) {
         currentKey = null;
-        emit({ currentKey: null });
+        emit({ currentKey: null, verifiedSpanKeys: [] });
         return;
       }
 
       const firstObserved = Array.isArray(ev.observed) ? ev.observed[0] : null;
-      const obsKey = firstObserved ? toTilawaWordKey(firstObserved.word) : null;
+      if (!firstObserved) return;
+
+      // NOTE: per @tilawa/core events.d.ts, `confidence` and `per` live on PositionCandidate (`ev.observed[0]`);
+      // also check `ev` directly as fallback for contract/mock events.
+      const candConfidence = typeof firstObserved.confidence === 'number' ? firstObserved.confidence : ev.confidence;
+      const candPer = typeof firstObserved.per === 'number' ? firstObserved.per : ev.per;
+      if (typeof candConfidence === 'number' && candConfidence < TILAWA_REVEAL_MIN_CONFIDENCE) return;
+      if (typeof candPer === 'number' && candPer > TILAWA_REVEAL_MAX_PER) return;
+
+      const obsKey = toTilawaWordKey(firstObserved.word);
       if (!obsKey || withdrawnKeys.has(obsKey)) return;
       if (activeAllowedKeys && !activeAllowedKeys.has(obsKey)) return;
       if (hasActiveMistakeOnKey(obsKey)) return;
+
+      // Extract the exact engine-verified span from `firstObserved.span` (eliminates guesswork catch-up band-aids!)
+      const verifiedSpanKeys = [];
+      const spanStartKey = firstObserved.span?.start ? toTilawaWordKey(firstObserved.span.start) : null;
+      const spanEndKey = firstObserved.span?.end ? toTilawaWordKey(firstObserved.span.end) : obsKey;
+      const spanStartIdx = spanStartKey ? activeKeyOrder.get(spanStartKey) : undefined;
+      const spanEndIdx = spanEndKey ? activeKeyOrder.get(spanEndKey) : activeKeyOrder.get(obsKey);
+      if (typeof spanStartIdx === 'number' && typeof spanEndIdx === 'number' && spanStartIdx <= spanEndIdx) {
+        for (let i = spanStartIdx; i <= spanEndIdx; i += 1) {
+          const k = activeOrderedKeys[i];
+          if (!k || withdrawnKeys.has(k) || hasActiveMistakeOnKey(k)) continue;
+          verifiedSpanKeys.push(k);
+        }
+      } else {
+        verifiedSpanKeys.push(obsKey);
+      }
 
       const prevLockedIdx = lastStableLockedIdx;
       const obsIdx = activeKeyOrder.get(obsKey);
@@ -535,6 +558,7 @@ export function createTilawaController(options = {}) {
       }
       emit({
         currentKey,
+        verifiedSpanKeys,
         pauseElapsedMs: 0,
         showFirstLetterHint: false,
         ...(refinedSkipSpan ? { checkerById } : {}),
