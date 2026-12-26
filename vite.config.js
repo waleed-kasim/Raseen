@@ -1,10 +1,21 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { exec, execFileSync } from 'child_process'
+import { exec, execFileSync, execSync } from 'child_process'
 import process from 'node:process'
+
+function getShortGitHash() {
+  try {
+    return execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim()
+  } catch {
+    return 'local'
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
+  define: {
+    __APP_COMMIT__: JSON.stringify(getShortGitHash()),
+  },
   plugins: [
     react(),
     {

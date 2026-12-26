@@ -142,7 +142,7 @@ function normalizeTilawaError(err) {
   return 'MODEL_OR_SESSION_ERROR';
 }
 
-function buildSpanKeysForEvent(ev, orderedKeys, keyOrder, lastStableLockedIdx, preRevealedKeys) {
+function buildSpanKeysForEvent(ev, orderedKeys, keyOrder, lastStableLockedIdx, preRevealedKeys, recentSkipGaps = []) {
   const locKey = toTilawaWordKey(ev?.location);
   const locIdx = locKey ? keyOrder.get(locKey) : undefined;
   if (typeof locIdx !== 'number' || orderedKeys.length === 0) {
@@ -158,7 +158,16 @@ function buildSpanKeysForEvent(ev, orderedKeys, keyOrder, lastStableLockedIdx, p
   let endIdx = locIdx;
   let isApproximateSpan = false;
 
-  if (isPassageSkip) {
+  // First check if a real multi-word locked gap already covered `locIdx` (handles 2500ms delayed confirmation!)
+  const matchedGap = Array.isArray(recentSkipGaps)
+    ? recentSkipGaps.find((g) => locIdx >= g.startIdx && locIdx <= g.endIdx)
+    : null;
+
+  if (matchedGap) {
+    startIdx = matchedGap.startIdx;
+    endIdx = matchedGap.endIdx;
+    isApproximateSpan = false;
+  } else if (isPassageSkip) {
     // Only span words that are ACTUALLY evidenced as skipped — NEVER invent words forward to the end of the ayah!
     if (expectedTokens.length > 1) {
       if (lastStableLockedIdx >= 0 && lastStableLockedIdx + 1 < locIdx) {
@@ -229,6 +238,7 @@ export function createTilawaController(options = {}) {
   let capabilities = null;
   let currentKey = null;
   let lastStableLockedIdx = -1;
+  let recentSkipGaps = [];
   let trackerState = 'idle';
   let uncertainStateSinceMs = 0;
 
@@ -474,6 +484,9 @@ export function createTilawaController(options = {}) {
         if (prevLockedIdx >= 0 && obsIdx > prevLockedIdx + 1) {
           const gapStart = prevLockedIdx + 1;
           const gapEnd = obsIdx - 1;
+          // Record the exact skipped interval so delayed checker events (confirm: delay 2500ms) still match the full gap!
+          recentSkipGaps.push({ startIdx: gapStart, endIdx: gapEnd });
+          if (recentSkipGaps.length > 20) recentSkipGaps.shift();
           const gapSpan = activeOrderedKeys
             .slice(gapStart, gapEnd + 1)
             .filter((k) => !activePreRevealedKeys.has(k));
@@ -541,7 +554,8 @@ export function createTilawaController(options = {}) {
           activeOrderedKeys,
           activeKeyOrder,
           lastStableLockedIdx,
-          activePreRevealedKeys
+          activePreRevealedKeys,
+          recentSkipGaps
         );
         if (spanKeys) {
           enrichedEv = { ...ev, spanKeys, isApproximateSpan };
@@ -735,6 +749,7 @@ export function createTilawaController(options = {}) {
       capabilities = null;
       currentKey = null;
       lastStableLockedIdx = -1;
+      recentSkipGaps = [];
       trackerState = 'idle';
       uncertainStateSinceMs = 0;
       waitingKeyOverride = null;
