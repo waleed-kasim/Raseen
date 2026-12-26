@@ -64,13 +64,17 @@ export function classifyRecallPauseLevel(elapsedMs) {
 
 /**
  * Build a dynamic Arabic label for a skipped span:
- * - 1-2 words: "نسيان كلمة" / "نسيان كلمتين"
- * - 3+ words inside one ayah: "تجاوز مقطع (X كلمات)"
- * - full single ayah or multi-ayah span: "تجاوز آية Y" / "تجاوز آيات Y–Z"
+ * - 1 word: "نسيان كلمة"
+ * - 2 words: "نسيان كلمتين"
+ * - 3+ words inside one ayah (partial): "تجاوز مقطع (X كلمات)"
+ * - full single ayah (only when full count matches): "تجاوز آية Y"
+ * - multi-ayah span: "تجاوز آيات Y–Z"
  */
-export function formatSkipRangeLabel(spanKeys = [], errorClass = 'skipped_passage') {
+export function formatSkipRangeLabel(spanKeys = [], errorClass = 'skipped_passage', ayahWordCounts = null) {
   const keys = Array.isArray(spanKeys) ? spanKeys.filter(Boolean) : [];
-  if (errorClass === 'omitted_word' || (keys.length > 0 && keys.length <= 2 && errorClass !== 'skipped_passage')) {
+  if (keys.length === 1) return 'نسيان كلمة';
+  if (keys.length === 2) return 'نسيان كلمتين';
+  if (errorClass === 'omitted_word') {
     return keys.length === 2 ? 'نسيان كلمتين' : 'نسيان كلمة';
   }
   if (keys.length === 0) return 'تجاوز مقطع';
@@ -78,8 +82,12 @@ export function formatSkipRangeLabel(spanKeys = [], errorClass = 'skipped_passag
   if (ayahs.length > 1) {
     return `تجاوز آيات ${ayahs[0]}–${ayahs[ayahs.length - 1]}`;
   }
-  if (ayahs.length === 1 && keys.length >= 4) {
-    return `تجاوز آية ${ayahs[0]}`;
+  if (ayahs.length === 1) {
+    const ayahKey = ayahs[0];
+    const fullCount = ayahWordCounts && (ayahWordCounts[ayahKey] ?? ayahWordCounts[String(ayahKey)]);
+    if (typeof fullCount === 'number' && fullCount > 0 && keys.length >= fullCount) {
+      return `تجاوز آية ${ayahKey}`;
+    }
   }
   return `تجاوز مقطع (${keys.length} كلمات)`;
 }
@@ -93,7 +101,7 @@ export function formatSkipRangeLabel(spanKeys = [], errorClass = 'skipped_passag
  * @param {Set<string> | null} [preRevealedKeys]
  * @returns {Record<string, object>}
  */
-export function applyVoiceCheckerEvent(current, event, allowedKeys = null, preRevealedKeys = null) {
+export function applyVoiceCheckerEvent(current, event, allowedKeys = null, preRevealedKeys = null, ayahWordCounts = null) {
   const prev = current && typeof current === 'object' ? current : {};
   if (!event || event.type !== 'checker' || !event.id) return prev;
 
@@ -134,8 +142,12 @@ export function applyVoiceCheckerEvent(current, event, allowedKeys = null, preRe
     ? event.spanKeys.filter((k) => (!allowedKeys || allowedKeys.has(k)) && (!preRevealedKeys || !preRevealedKeys.has(k)))
     : null;
   const spanKeys = rawSpan && rawSpan.length > 0 ? rawSpan : (existing?.spanKeys || null);
-  const rangeLabel = spanKeys && (errorClass === 'skipped_passage' || errorClass === 'omitted_word')
-    ? formatSkipRangeLabel(spanKeys, errorClass)
+  // Classify 1-2 skipped words as omitted_word (نسيان كلمة / كلمتين), NOT skipped_passage (تجاوز آية)!
+  const resolvedClass = (errorClass === 'skipped_passage' && spanKeys && spanKeys.length <= 2)
+    ? 'omitted_word'
+    : errorClass;
+  const rangeLabel = spanKeys && (resolvedClass === 'skipped_passage' || resolvedClass === 'omitted_word')
+    ? formatSkipRangeLabel(spanKeys, resolvedClass, ayahWordCounts)
     : (existing?.rangeLabel || null);
   const isApproximateSpan = Boolean(event.isApproximateSpan ?? existing?.isApproximateSpan ?? false);
 
@@ -152,7 +164,7 @@ export function applyVoiceCheckerEvent(current, event, allowedKeys = null, preRe
   if (
     existing &&
     existing.state === state &&
-    existing.errorClass === errorClass &&
+    existing.errorClass === resolvedClass &&
     existing.key === key &&
     existing.rangeLabel === rangeLabel &&
     JSON.stringify(existing.spanKeys || null) === JSON.stringify(spanKeys || null)
@@ -165,7 +177,7 @@ export function applyVoiceCheckerEvent(current, event, allowedKeys = null, preRe
     [id]: {
       id,
       state,
-      errorClass,
+      errorClass: resolvedClass,
       isPronunciation: false,
       key,
       spanKeys,

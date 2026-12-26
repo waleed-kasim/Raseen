@@ -1177,8 +1177,27 @@ textarea *,
   .smart-review-card-width {
     width: 92% !important;
     max-width: 850px !important;
-    margin: 0 auto;
+    margin: 0 auto !important;
+    border-radius: 10px !important;
   }
+}
+
+.masked-review-container .smart-review-card-width {
+  max-height: 100% !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  box-sizing: border-box;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.masked-review-container .smart-review-card-width::-webkit-scrollbar {
+  display: none !important;
+}
+
+.masked-review-container .smart-review-card-width .quran-text {
+  font-size: clamp(1.15rem, 2.4vh + 0.5vw, 1.85rem) !important;
+  line-height: 2 !important;
 }
 
 .page {

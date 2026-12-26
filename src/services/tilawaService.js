@@ -3,6 +3,7 @@ import {
   classifyRecallPauseLevel,
   dismissLatestVoiceMistake,
   dismissVoiceMistakeById,
+  formatSkipRangeLabel,
   summarizeVoiceMistakes,
 } from './tilawaMistakes.js';
 import { buildCompactReferenceIndex, toTilawaWordKey, validateTilawaTarget } from './tilawaWordMap.js';
@@ -158,21 +159,22 @@ function buildSpanKeysForEvent(ev, orderedKeys, keyOrder, lastStableLockedIdx, p
   let isApproximateSpan = false;
 
   if (isPassageSkip) {
-    if (lastStableLockedIdx >= 0 && lastStableLockedIdx + 1 < locIdx) {
-      startIdx = lastStableLockedIdx + 1;
-    }
+    // Only span words that are ACTUALLY evidenced as skipped — NEVER invent words forward to the end of the ayah!
     if (expectedTokens.length > 1) {
-      endIdx = Math.min(orderedKeys.length - 1, startIdx + expectedTokens.length - 1);
-    } else {
-      const targetAyah = Number(String(locKey).split(':')[1]);
-      for (let i = locIdx; i < orderedKeys.length; i += 1) {
-        if (Number(String(orderedKeys[i]).split(':')[1]) === targetAyah) {
-          endIdx = i;
-        } else {
-          break;
-        }
+      if (lastStableLockedIdx >= 0 && lastStableLockedIdx + 1 < locIdx) {
+        startIdx = lastStableLockedIdx + 1;
       }
+      endIdx = Math.min(orderedKeys.length - 1, startIdx + expectedTokens.length - 1);
+    } else if (lastStableLockedIdx >= 0 && lastStableLockedIdx + 1 < locIdx) {
+      // Gap between last cleanly locked word and the reported location (stop AT locIdx, not end of ayah)
+      startIdx = lastStableLockedIdx + 1;
+      endIdx = locIdx;
       isApproximateSpan = true;
+    } else {
+      // Engine reported only a single word location with no multi-word evidence — keep exact 1-word span
+      startIdx = locIdx;
+      endIdx = locIdx;
+      isApproximateSpan = false;
     }
   } else if (expectedTokens.length > 1) {
     endIdx = Math.min(orderedKeys.length - 1, startIdx + expectedTokens.length - 1);
@@ -222,6 +224,7 @@ export function createTilawaController(options = {}) {
   let activePreRevealedKeys = new Set();
   let activeOrderedKeys = [];
   let activeKeyOrder = new Map();
+  let activeAyahWordCounts = {};
   let checkerById = {};
   let capabilities = null;
   let currentKey = null;
@@ -462,8 +465,46 @@ export function createTilawaController(options = {}) {
       if (activeAllowedKeys && !activeAllowedKeys.has(obsKey)) return;
       if (hasActiveMistakeOnKey(obsKey)) return;
 
+      const prevLockedIdx = lastStableLockedIdx;
       const obsIdx = activeKeyOrder.get(obsKey);
+      let refinedSkipSpan = false;
       if (typeof obsIdx === 'number' && obsIdx > lastStableLockedIdx) {
+        // When the reciter cleanly resumes locking after a gap, refine any skip/omission inside [prevLockedIdx+1 .. obsIdx-1]
+        // to the EXACT skipped word range (e.g., 4 exact skipped words — not 1 word and not the whole ayah).
+        if (prevLockedIdx >= 0 && obsIdx > prevLockedIdx + 1) {
+          const gapStart = prevLockedIdx + 1;
+          const gapEnd = obsIdx - 1;
+          const gapSpan = activeOrderedKeys
+            .slice(gapStart, gapEnd + 1)
+            .filter((k) => !activePreRevealedKeys.has(k));
+          if (gapSpan.length > 0) {
+            const nextChecker = { ...checkerById };
+            for (const [entryId, entry] of Object.entries(nextChecker)) {
+              if (!entry || (entry.errorClass !== 'skipped_passage' && entry.errorClass !== 'omitted_word')) continue;
+              const eIdx = entry.key ? activeKeyOrder.get(entry.key) : undefined;
+              if (typeof eIdx !== 'number' || eIdx < gapStart || eIdx > gapEnd) continue;
+              const refinedClass = gapSpan.length <= 2 ? 'omitted_word' : 'skipped_passage';
+              const refinedLabel = formatSkipRangeLabel(gapSpan, refinedClass, activeAyahWordCounts);
+              if (
+                entry.errorClass !== refinedClass ||
+                entry.rangeLabel !== refinedLabel ||
+                JSON.stringify(entry.spanKeys || null) !== JSON.stringify(gapSpan)
+              ) {
+                nextChecker[entryId] = {
+                  ...entry,
+                  errorClass: refinedClass,
+                  spanKeys: gapSpan,
+                  rangeLabel: refinedLabel,
+                  isApproximateSpan: false,
+                };
+                refinedSkipSpan = true;
+              }
+            }
+            if (refinedSkipSpan) {
+              checkerById = nextChecker;
+            }
+          }
+        }
         lastStableLockedIdx = obsIdx;
       }
 
@@ -483,6 +524,7 @@ export function createTilawaController(options = {}) {
         currentKey,
         pauseElapsedMs: 0,
         showFirstLetterHint: false,
+        ...(refinedSkipSpan ? { checkerById } : {}),
         ...(clearedBriefRecall ? { fluency: buildFluencySnapshot() } : {}),
       });
       return;
@@ -511,7 +553,8 @@ export function createTilawaController(options = {}) {
         checkerById,
         enrichedEv,
         activeAllowedKeys,
-        activePreRevealedKeys
+        activePreRevealedKeys,
+        activeAyahWordCounts
       );
       if (nextMap !== checkerById) {
         checkerById = nextMap;
@@ -675,6 +718,13 @@ export function createTilawaController(options = {}) {
       activeTarget = validated.target;
       activeOrderedKeys = validated.keys;
       activeKeyOrder = new Map(validated.keys.map((k, idx) => [k, idx]));
+      activeAyahWordCounts = {};
+      for (const k of validated.keys) {
+        const ayahNum = Number(String(k).split(':')[1]);
+        if (ayahNum > 0) {
+          activeAyahWordCounts[ayahNum] = (activeAyahWordCounts[ayahNum] || 0) + 1;
+        }
+      }
       activeAllowedKeys = new Set(validated.keys);
       activePreRevealedKeys = new Set(
         Array.isArray(startOptions?.preRevealedKeys)

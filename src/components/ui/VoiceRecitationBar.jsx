@@ -281,32 +281,37 @@ export default function VoiceRecitationBar({
           </button>
         )}
 
-        {!isListening && lastReport && lastReport.status === 'completed' && !(suggestion && suggestion.suggestedGrade != null) && (
-          <span
-            id={`${prefix}-voice-report`}
-            className={`voice-recitation-bar__report ${
-              (lastReport.summary?.confirmedCount || 0) === 0
-                ? 'voice-recitation-bar__report--clean'
-                : 'voice-recitation-bar__report--mistakes'
-            }`}
-            role="status"
-          >
-            <i
-              id={`${prefix}-voice-report-icon`}
-              className={`bi ${
-                (lastReport.summary?.confirmedCount || 0) === 0
-                  ? 'bi-check-circle-fill'
-                  : 'bi-exclamation-circle-fill'
+        {!isListening && lastReport && lastReport.status === 'completed' && !(suggestion && suggestion.suggestedGrade != null) && (() => {
+          const reportCount = confirmedEvents.length > 0
+            ? confirmedEvents.length
+            : (lastReport.summary?.confirmedCount || 0);
+          return (
+            <span
+              id={`${prefix}-voice-report`}
+              className={`voice-recitation-bar__report ${
+                reportCount === 0
+                  ? 'voice-recitation-bar__report--clean'
+                  : 'voice-recitation-bar__report--mistakes'
               }`}
-              aria-hidden="true"
-            ></i>
-            <span id={`${prefix}-voice-report-text`} className="voice-recitation-bar__report-text">
-              {(lastReport.summary?.confirmedCount || 0) === 0
-                ? 'تلاوة متقنة بدون أخطاء حفظ'
-                : `انتهى التسميع: ${lastReport.summary.confirmedCount} أخطاء حفظ`}
+              role="status"
+            >
+              <i
+                id={`${prefix}-voice-report-icon`}
+                className={`bi ${
+                  reportCount === 0
+                    ? 'bi-check-circle-fill'
+                    : 'bi-exclamation-circle-fill'
+                }`}
+                aria-hidden="true"
+              ></i>
+              <span id={`${prefix}-voice-report-text`} className="voice-recitation-bar__report-text">
+                {reportCount === 0
+                  ? 'تلاوة متقنة بدون أخطاء حفظ'
+                  : `انتهى التسميع: ${reportCount} أخطاء حفظ`}
+              </span>
             </span>
-          </span>
-        )}
+          );
+        })()}
 
         {suggestion && suggestion.suggestedGrade != null && (
           <span id={`${prefix}-voice-suggestion`} className="voice-recitation-bar__suggestion">

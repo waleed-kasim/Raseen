@@ -205,6 +205,7 @@ const HorizontalCarousel = ({
                                 flexShrink: 0,
                                 width: '100%',
                                 height: '100%',
+                                padding: '10px 8px 14px 8px',
                                 overflowY: 'auto', // Scroll vertically inside slide
                                 boxSizing: 'border-box',
                                 direction: 'rtl'

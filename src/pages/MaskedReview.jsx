@@ -1581,8 +1581,8 @@ const MaskedReview = ({ onBack, showToast }) => {
                 data-font={selectedFont}
                 style={paperStyle}
             >
-                {/* Header for Book spread mode or preview card mode */}
-                {isTwoPage ? (
+                {/* Header for both single-page and two-page modes (consistent vertical alignment) */}
+                {(isTwoPage || isInteractive) ? (
                     <div className="card-header bg-transparent border-gold d-flex justify-content-center align-items-center py-2">
                         <div className="two-page-spread-meta">
                             <span>{pageData.isComposite ? pageData.surahName : `سورة ${pageData.surahName}`}</span>
@@ -1590,11 +1590,11 @@ const MaskedReview = ({ onBack, showToast }) => {
                             <span className="two-page-spread-meta__page">صفحة {toArabicIndic(pageData.pageNumber)}</span>
                         </div>
                     </div>
-                ) : !isInteractive ? (
+                ) : (
                     <div className="card-header bg-transparent border-0 text-muted small p-1">
                         {toArabicIndic(pageData.pageNumber)}
                     </div>
-                ) : null}
+                )}
 
                 {/* Wrap layout content in a scrollable card-body for twopage mode */}
                 <div className={isTwoPage ? "card-body p-2 p-md-3 flex-grow-1" : ""}>
@@ -2082,7 +2082,7 @@ const MaskedReview = ({ onBack, showToast }) => {
                                             if (!currentPair) return 'صفحات المراجعة'
                                             const rightNum = toArabicIndic(currentPair.right?.pageNumber)
                                             const leftNum = currentPair.left ? toArabicIndic(currentPair.left.pageNumber) : null
-                                            return leftNum ? `صفحة ${rightNum} - ${leftNum}` : `صفحة ${rightNum}`
+                                            return leftNum ? `${page?.surahName} - صفحة ${rightNum} - ${leftNum}` : `${page?.surahName} - صفحة ${rightNum}`
                                         })()
                                         : `${page?.surahName} - صفحة ${toArabicIndic(page?.pageNumber)}`
                                     }
@@ -2150,7 +2150,7 @@ const MaskedReview = ({ onBack, showToast }) => {
                                             if (!currentPair) return 'صفحات المراجعة'
                                             const rightNum = toArabicIndic(currentPair.right?.pageNumber)
                                             const leftNum = currentPair.left ? toArabicIndic(currentPair.left.pageNumber) : null
-                                            return leftNum ? `صفحة ${rightNum} - ${leftNum}` : `صفحة ${rightNum}`
+                                            return leftNum ? `${page?.surahName} - صفحة ${rightNum} - ${leftNum}` : `${page?.surahName} - صفحة ${rightNum}`
                                         })()
                                         : `${page?.surahName} - صفحة ${toArabicIndic(page?.pageNumber)}`
                                     }
@@ -2426,71 +2426,7 @@ const MaskedReview = ({ onBack, showToast }) => {
                 </div>
 
 
-                {/* Desktop (Single-page only): Floating Vertical Numbered Auto-Reveal Rail in empty left margin */}
-                {status !== 'loading' && page && !isMobile && mode !== 'twopage' && (
-                    <div
-                        className="d-flex flex-column align-items-center gap-1 py-2 px-1"
-                        style={{
-                            position: 'fixed',
-                            left: '16px',
-                            bottom: '56px',
-                            zIndex: 105,
-                            background: 'rgba(20, 23, 31, 0.92)',
-                            border: '1px solid rgba(184, 155, 94, 0.3)',
-                            borderRadius: '999px',
-                            backdropFilter: 'blur(8px)',
-                            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
-                            width: '38px'
-                        }}
-                        title="الكشف التلقائي"
-                        onMouseDown={(e) => e.stopPropagation()}
-                        onTouchStart={(e) => e.stopPropagation()}
-                        onPointerDown={(e) => e.stopPropagation()}
-                    >
-                        <button
-                            type="button"
-                            className="btn p-0 d-flex align-items-center justify-content-center border-0"
-                            onClick={() => setIsPaused(p => !p)}
-                            title={isPaused ? 'تشغيل الكشف التلقائي' : 'إيقاف مؤقت'}
-                            style={{
-                                width: '28px',
-                                height: '28px',
-                                borderRadius: '50%',
-                                background: isPaused ? 'rgba(228, 184, 74, 0.16)' : 'rgba(228, 184, 74, 0.28)',
-                                color: '#e6c87a'
-                            }}
-                        >
-                            <i className={`bi ${isPaused ? 'bi-play-fill' : 'bi-pause-fill'}`} style={{ fontSize: '0.95rem', marginLeft: isPaused ? '1px' : '0' }}></i>
-                        </button>
-
-                        <div style={{ width: '16px', height: '1px', background: 'rgba(255,255,255,0.1)', margin: '2px 0' }} />
-
-                        {SPEED_LEVELS.map(({ level, value, label }) => {
-                            const isActive = currentSpeedLevel === level
-                            return (
-                                <button
-                                    key={level}
-                                    type="button"
-                                    onClick={() => setSliderValue(value)}
-                                    title={`السرعة ${level}: ${label}`}
-                                    className="btn p-0 border-0 d-flex align-items-center justify-content-center"
-                                    style={{
-                                        width: '26px',
-                                        height: '24px',
-                                        borderRadius: '50%',
-                                        fontSize: '0.72rem',
-                                        fontWeight: isActive ? 700 : 500,
-                                        background: isActive ? '#b89b5e' : 'transparent',
-                                        color: isActive ? '#14171f' : '#9aa4b6',
-                                        transition: 'all 0.15s ease'
-                                    }}
-                                >
-                                    {level}
-                                </button>
-                            )
-                        })}
-                    </div>
-                )}
+                {/* Speed control stays consistently docked in the bottom bar across both modes (zero pop-in/out) */}
 
                 {/* BOTTOM BARS */}
                 {
@@ -2510,8 +2446,8 @@ const MaskedReview = ({ onBack, showToast }) => {
                             onTouchStart={(e) => e.stopPropagation()}
                             onPointerDown={(e) => e.stopPropagation()}
                         >
-                            {/* Compact Popover (Mobile OR Desktop Two-Page): Vertical Numbered Speed Picker */}
-                            {(isMobile || mode === 'twopage') && showSpeedPopover && (
+                            {/* Consistent Vertical Numbered Speed Popover (all modes) */}
+                            {showSpeedPopover && (
                                 <div
                                     className="d-flex flex-column align-items-center gap-1 p-2"
                                     style={{
@@ -2679,8 +2615,8 @@ const MaskedReview = ({ onBack, showToast }) => {
                                         </button>
                                     </div>
 
-                                    {/* Center: Rating Section (twopage) */}
-                                    {mode === 'twopage' && page && !isMobile && (
+                                    {/* Center: Rating Section (consistent across single & twopage desktop) */}
+                                    {page && !isMobile && (
                                         <div className="d-flex align-items-center gap-2" style={{ direction: 'rtl' }}>
                                             <span className="text-muted small fw-bold text-nowrap" style={{ fontSize: '0.65rem' }}>التقييم:</span>
                                             <RatingButtons
@@ -2694,9 +2630,8 @@ const MaskedReview = ({ onBack, showToast }) => {
                                         </div>
                                     )}
 
-                                    {/* Compact Play/Pause + Numbered Speed Button (Mobile OR Desktop Two-Page) */}
-                                    {(isMobile || mode === 'twopage') ? (
-                                        <div className="d-flex align-items-center gap-2" style={{ direction: 'ltr' }}>
+                                    {/* Consistent Compact Play/Pause + Numbered Speed Button (all modes) */}
+                                    <div className="d-flex align-items-center gap-2" style={{ direction: 'ltr' }}>
                                             <button
                                                 type="button"
                                                 onClick={() => setShowSpeedPopover(v => !v)}
@@ -2731,12 +2666,9 @@ const MaskedReview = ({ onBack, showToast }) => {
                                                     color: '#e6c87a'
                                                 }}
                                             >
-                                                <i className={`bi ${isPaused ? 'bi-play-fill' : 'bi-pause-fill'} fs-6`} style={{ marginLeft: isPaused ? '1px' : '0' }}></i>
-                                            </button>
-                                        </div>
-                                    ) : (
-                                        <div style={{ width: '40px' }} />
-                                    )}
+                                            <i className={`bi ${isPaused ? 'bi-play-fill' : 'bi-pause-fill'} fs-6`} style={{ marginLeft: isPaused ? '1px' : '0' }}></i>
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>

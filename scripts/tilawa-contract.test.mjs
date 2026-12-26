@@ -244,7 +244,8 @@ test('formatSkipRangeLabel distinguishes omission (1-2 words) from passage skip 
   assert.equal(formatSkipRangeLabel(['1:1:1'], 'omitted_word'), 'نسيان كلمة');
   assert.equal(formatSkipRangeLabel(['1:1:1', '1:1:2'], 'omitted_word'), 'نسيان كلمتين');
   assert.equal(formatSkipRangeLabel(['1:1:1', '1:1:2', '1:1:3'], 'skipped_passage'), 'تجاوز مقطع (3 كلمات)');
-  assert.equal(formatSkipRangeLabel(['1:2:1', '1:2:2', '1:2:3', '1:2:4'], 'skipped_passage'), 'تجاوز آية 2');
+  assert.equal(formatSkipRangeLabel(['1:2:1', '1:2:2', '1:2:3', '1:2:4'], 'skipped_passage'), 'تجاوز مقطع (4 كلمات)');
+  assert.equal(formatSkipRangeLabel(['1:2:1', '1:2:2', '1:2:3', '1:2:4'], 'skipped_passage', { 2: 4 }), 'تجاوز آية 2');
   assert.equal(formatSkipRangeLabel(['2:4:1', '2:4:2', '2:5:1'], 'skipped_passage'), 'تجاوز آيات 4–5');
 });
 
