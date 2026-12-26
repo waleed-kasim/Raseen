@@ -22,13 +22,24 @@ echo [1/2] Starting Build Process...
 echo.
 
 call npm run build:all
+set "BUILD_EXIT=%errorlevel%"
 
 echo.
-echo ======================================================
-echo    BUILD FINISHED! 
-echo    PC: Check 'dist-electron'
-echo    Mobile: Check 'android/app/build/outputs/apk/debug'
-echo ======================================================
+if not "%BUILD_EXIT%"=="0" (
+    echo ======================================================
+    echo    [FAILED] Build exited with error code %BUILD_EXIT%!
+    echo    Mobile APK was NOT updated. Check the error above.
+    echo ======================================================
+) else (
+    echo ======================================================
+    echo    [SUCCESS] BUILD FINISHED!
+    echo    PC: Check 'dist-electron'
+    for %%F in ("android\app\build\outputs\apk\debug\app-debug.apk") do (
+        echo    Mobile APK: %%~fF
+        echo    Updated: %%~tF   Size: %%~zF bytes
+    )
+    echo ======================================================
+)
 echo    Window stays open so you can copy any output freely.
 echo ======================================================
 cmd /k
